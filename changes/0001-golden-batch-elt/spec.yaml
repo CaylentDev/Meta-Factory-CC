@@ -1,0 +1,77 @@
+schema_version: "1.0"
+id: "0001-golden-batch-elt"
+title: Golden child factory for batch ELT pipelines
+status: approved
+profile: batch-elt
+owners:
+  product_owner: Michael
+  policy_owners: {data: Michael, security: Michael, cost: Michael}
+  release_manager: Michael
+data_classification: internal
+risk_tier: standard
+staging_data: synthetic
+allowed_paths:
+  - pipelines/claims_enrichment/**
+  - tests/unit/**
+protected_paths:
+  - evals/**
+  - contracts/**
+  - changes/**
+  - REVIEW.md
+  - bands.yaml
+  - factory-manifest.yaml
+  - CLAUDE.md
+  - AGENTS.md
+  - .claude/**
+  - .devcontainer/**
+  - .copier-answers.yml
+  - .factory-lock.yaml
+  - .github/**
+  - policy/**
+  - gates/**
+  - infra/**
+  - verify.sh
+  - VERIFICATION.md
+inputs:
+  - {name: raw.claims, classification: internal, contract: contracts/raw_claims.yaml}
+  - {name: raw.providers, classification: internal, contract: contracts/raw_providers.yaml}
+  - {name: raw.diagnosis_codes, classification: public, contract: contracts/raw_diagnosis_codes.yaml}
+outputs:
+  - name: marts.claims_enriched
+    classification: internal
+    contract: contracts/claims_enriched.yaml
+    grain: [claim_id]
+    partition_by: day(service_date)
+    forbidden_fields: [member_name, ssn, date_of_birth, member_id_raw]
+evals:
+  - {id: provider_match_rate, metric: matched_claims / valid_claims, op: ">=", threshold: 0.98}
+  - {id: row_reconciliation, metric: abs(valid_in - rows_out), op: "==", threshold: 0}
+  - {id: pii_leaks, metric: forbidden_values_found, op: "==", threshold: 0}
+slos:
+  freshness_minutes: 60
+  staging_run_minutes: 15
+  success_rate: 0.99
+limits:
+  fix_attempts: 3
+  model_budget_usd: 25
+acceptance_criteria:
+  - {id: AC-01, text: "The validator accepts the sample spec and rejects every malformed fixture"}
+  - {id: AC-02, text: "OPA rejects any input or output classified above the manifest, and any missing or unknown class"}
+  - {id: AC-03, text: "The Build agent cannot write evals, contracts or protected paths by file tool, shell, symlink, rename or git"}
+  - {id: AC-04, text: "A lock hook that crashes, times out or is missing blocks the write"}
+  - {id: AC-05, text: "The patch applier rejects out-of-scope paths, renames, symlinks, submodules and mode changes"}
+  - {id: AC-06, text: "The Test Author workspace contains no implementation file"}
+  - {id: AC-07, text: "The locked tests fail before the build and pass after it"}
+  - {id: AC-08, text: "G1 rejects a plan with an unmapped criterion or an out-of-scope path"}
+  - {id: AC-09, text: "G1b uses the reviewer agent for standard tier and stops for a person on elevated and regulated"}
+  - {id: AC-10, text: "Rerun, backfill and late data give the same correct rows with no duplicates"}
+  - {id: AC-11, text: "G4 raises an under-rated finding to its rubric minimum, and malformed review output blocks"}
+  - {id: AC-12, text: "Staging runs the exact commit SHA and image digest that passed G4"}
+  - {id: AC-13, text: "Staging pods cannot reach the production data store"}
+  - {id: AC-14, text: "Merge to main is refused for every bot and without a code-owner approval"}
+  - {id: AC-15, text: "Production waits for the named release manager; shadow run and Iceberg rollback work"}
+  - {id: AC-16, text: "Bands stay quiet on weekends and holidays, and a real breach drafts one new intent.md"}
+  - {id: AC-17, text: "Fixtures are synthetic and repeatable from a seed; no identifier reaches outputs or logs"}
+  - {id: AC-18, text: "verify.sh emits schema-valid JSON and never counts a skipped check as a pass"}
+  - {id: AC-19, text: "The sample pipeline goes from approved spec to staging with zero human steps"}
+  - {id: AC-20, text: "Each GitHub App holds only its listed permissions, and no static GitHub token exists"}
