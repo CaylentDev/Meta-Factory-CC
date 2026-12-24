@@ -1,0 +1,5 @@
+name: spike
+version: "1.0"
+profile: spike
+model-paths: [models]
+macro-paths: [macros]
