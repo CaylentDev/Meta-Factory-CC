@@ -10,8 +10,11 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 # DuckDB otherwise downloads these at run time, which the staging network policy blocks.
+ADD https://extensions.duckdb.org/v2.0.1/linux_amd64/avro.duckdb_extension.gz /tmp/ext/
+ADD https://extensions.duckdb.org/v2.0.1/linux_amd64/httpfs.duckdb_extension.gz /tmp/ext/
+ADD https://extensions.duckdb.org/v2.0.1/linux_amd64/iceberg.duckdb_extension.gz /tmp/ext/
 COPY extensions.py ./
-RUN python extensions.py
+RUN python extensions.py /tmp/ext && rm -r /tmp/ext
 COPY . ./
 RUN mkdir -p dagster && cp dagster.yaml dagster/ && chown -R 65534:65534 /app
 USER 65534

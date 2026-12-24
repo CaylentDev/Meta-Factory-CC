@@ -1,7 +1,8 @@
+"""Unpack DuckDB extensions fetched by the Dockerfile, refusing any whose contents are not the pinned ones."""
 import gzip
 import hashlib
 import pathlib
-import urllib.request
+import sys
 
 VERSION = "v2.0.1"
 SHA256 = {
@@ -12,8 +13,7 @@ SHA256 = {
 folder = pathlib.Path.home() / f".duckdb/extensions/{VERSION}/linux_amd64"
 folder.mkdir(parents=True)
 for name, want in SHA256.items():
-    url = f"https://extensions.duckdb.org/{VERSION}/linux_amd64/{name}.duckdb_extension.gz"
-    data = gzip.decompress(urllib.request.urlopen(url, timeout=60).read())
+    data = gzip.decompress(pathlib.Path(sys.argv[1], f"{name}.duckdb_extension.gz").read_bytes())
     got = hashlib.sha256(data).hexdigest()
     assert got == want, f"{name}: expected {want}, got {got}"
     (folder / f"{name}.duckdb_extension").write_bytes(data)
