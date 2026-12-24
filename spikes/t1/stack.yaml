@@ -11,6 +11,7 @@ spec:
   template:
     metadata: {labels: {app: postgres}}
     spec:
+      enableServiceLinks: false  # see README
       containers:
         - name: postgres
           image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -36,6 +37,7 @@ spec:
   template:
     metadata: {labels: {app: s3}}
     spec:
+      enableServiceLinks: false  # see README
       containers:
         - name: s3
           image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
@@ -57,8 +59,7 @@ spec:
   template:
     metadata: {labels: {app: lakekeeper}}
     spec:
-      # Kubernetes would otherwise set LAKEKEEPER_* service variables that look like settings.
-      enableServiceLinks: false
+      enableServiceLinks: false  # see README
       initContainers:
         - name: migrate
           image: t1-lakekeeper:dev
@@ -83,6 +84,7 @@ spec:
   template:
     metadata: {labels: {app: dagster}}
     spec:
+      enableServiceLinks: false  # see README
       containers:
         - name: webserver
           image: t1-pipeline:dev
