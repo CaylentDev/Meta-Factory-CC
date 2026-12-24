@@ -32,7 +32,7 @@ jobs:
           test -z "$(opa fmt --list policy)"
           opa test policy
       - name: Gate tests (as root, so the read-only mount tests run)
-        run: sudo env "PATH=$PATH" "$(command -v python)" -m pytest evals/gates -p no:cacheprovider --junitxml=/tmp/gates.xml
+        run: sudo env "PATH=$PATH" "$(command -v python)" -m pytest evals/gates evals/maintain -p no:cacheprovider --junitxml=/tmp/gates.xml
       - name: No test may be skipped
         run: |
           python - <<'PY'

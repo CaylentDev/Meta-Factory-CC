@@ -20,7 +20,7 @@ Run as root to include the read-only mount tests, which are skipped otherwise.
 pip install -r requirements-dev.txt
 python -m gates.validate_spec changes/*
 opa test policy
-python -m pytest evals/gates
+python -m pytest evals/gates evals/maintain
 ```
 
 All claims data in this repository is generated. Never add real data.
