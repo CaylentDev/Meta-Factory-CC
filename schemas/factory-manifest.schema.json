@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "factory-manifest.schema.json",
+  "title": "Factory manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "domain", "profile", "data_classification", "risk_tier", "staging_data", "model_endpoint"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "domain": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$"},
+    "profile": {"enum": ["batch-elt"]},
+    "data_classification": {"enum": ["public", "internal", "confidential", "regulated"]},
+    "risk_tier": {"enum": ["standard", "elevated", "regulated"]},
+    "staging_data": {"enum": ["synthetic", "masked"]},
+    "model_endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "zdr"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "zdr": {"type": "boolean"}}
+    },
+    "exceptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "masked_staging": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approved_by", "reason"],
+          "properties": {"approved_by": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}}
+        }
+      }
+    }
+  }
+}

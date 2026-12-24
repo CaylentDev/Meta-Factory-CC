@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Gate tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: Install OPA 1.23.3
+        run: |
+          curl -sSfL -o opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+          echo "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa" | sha256sum --check
+          sudo install -m 0755 opa /usr/local/bin/opa && rm opa
+      - run: pip install -r requirements-dev.txt
+      - run: python -m gates.validate_spec changes/*
+      - name: Policy tests
+        run: |
+          test -z "$(opa fmt --list policy)"
+          opa test policy
+      - name: Gate tests (as root, so the read-only mount tests run)
+        run: sudo env "PATH=$PATH" "$(command -v python)" -m pytest evals/gates -p no:cacheprovider --junitxml=/tmp/gates.xml
+      - name: No test may be skipped
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("/tmp/gates.xml").getroot().find("testsuite")
+          print(dict(suite.attrib))
+          assert int(suite.get("tests")) > 0 and suite.get("skipped") == "0", "tests were skipped"
+          PY
