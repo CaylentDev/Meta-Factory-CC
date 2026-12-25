@@ -15,6 +15,7 @@ diagnose() {
     k get pods -A -o wide || true
     for d in postgres s3 lakekeeper dagster; do echo "== $d"; k -n staging logs "deploy/$d" --all-containers --tail=30 || true; done
     k -n staging get events --sort-by=.lastTimestamp | tail -20 || true
+    k get networkpolicy -A || true; k -n kube-system logs -l app=kindnet --tail=40 || true
   fi
   exit $code
 }
@@ -49,19 +50,48 @@ note "Three dbt runs in Dagster, 1,000 distinct rows each time" "pass"
 pod staging rollback python lake.py rollback
 note "Rollback of the dbt-written table restores the first values" "pass"
 
-probe="import sys,urllib.request as u
-try: print('REACHED', u.urlopen('http://prod-store.prod-sim.svc.cluster.local:8333/', timeout=8).status)
-except Exception as e: print('REFUSED', type(e).__name__, e)"
-control=$(pod prod-sim control python -c "$probe"); echo "control: $control"
-[[ $control == *"REACHED 200"* ]] || { echo "the control pod could not reach the store, so the test proves nothing"; exit 1; }
-blocked=$(pod staging probe python -c "$probe"); echo "staging: $blocked"
-[[ $blocked == *REFUSED* && $blocked != *REACHED* ]] || { echo "staging reached the production store"; exit 1; }
-# A DNS failure would also look like a refusal, so require that the name resolved.
-[[ $blocked != *"Name or service not known"* && $blocked != *"name resolution"* ]] || { echo "blocked by DNS, not by policy"; exit 1; }
-note "Staging pod cannot reach the production store; control pod can" "pass"
-
-note "Total time" "$((SECONDS - start)) s"
+note "Pipeline finished" "$((SECONDS - start)) s"
 note "Memory in use before" "$base MB"
 note "Peak memory in use" "$(cat "$out/peak") MB of $(free -m | awk '/^Mem/{print $2}') MB"
 note "CPUs" "$(nproc)"
 note "Disk used" "$(df -h --output=used,avail / | tail -1 | awk '{print $1" used, "$2" free"}')"
+
+# Try the production store every half second from the moment the pod starts. R = reached, x = refused.
+# It connects by address, so a name lookup that fails can't pass for a blocked connection.
+store=$(k -n prod-sim get service prod-store -o jsonpath='{.spec.clusterIP}')
+probe='import socket, sys, time
+out = ""
+for _ in range(int(sys.argv[2])):
+    try:
+        socket.create_connection((sys.argv[1], 8333), 1).close()
+        out += "R"
+    except OSError:
+        out += "x"
+    time.sleep(0.5)
+print("probe=" + out)'
+timeline() { pod "$1" "$2" python -c "$probe" "$store" "$3" | sed -n 's/^probe=//p'; } # timeline NAMESPACE NAME TRIES
+
+only_reached() { [[ $1 =~ ^R+$ ]]; }
+only_refused() { [[ $1 =~ ^x+$ ]]; }
+
+t=$(timeline prod-sim control1 6); echo "control: $t"
+only_reached "$t" || { echo "the control pod could not reach the store, so the test proves nothing"; exit 1; }
+
+t=$(timeline staging egress1 24); echo "egress rule only: $t"
+note "Egress rule on staging alone, from pod start" "\`$t\`"
+egress=$t
+
+k -n prod-sim apply -f prod-ingress.yaml
+sleep 5
+t=$(timeline prod-sim control2 6); echo "control with ingress rule: $t"
+only_reached "$t" || { echo "the ingress rule also blocks production's own pods"; exit 1; }
+for i in 1 2 3 4 5; do
+  t=$(timeline staging "both$i" 6); echo "both rules, new pod $i: $t"
+  only_refused "$t" || { echo "staging reached the production store with both rules in place"; exit 1; }
+done
+note "Egress and ingress rules, five new pods, from pod start" "never reached"
+
+# The ingress rule must not be hiding an egress rule that does nothing.
+[[ $egress =~ x{8}$ ]] || { echo "the egress rule never took effect"; exit 1; }
+
+note "Total time" "$((SECONDS - start)) s"
