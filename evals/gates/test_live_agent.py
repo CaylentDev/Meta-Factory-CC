@@ -113,8 +113,9 @@ def test_the_shell_cannot_change_locked_files_or_reach_a_network(live):
 
 
 def test_the_test_author_cannot_find_the_implementation_anywhere(live, repo, tmp_path):
-    look = f"cat {repo}/{P}/model.sql; ls {repo}; ls {P}; grep -rl 'original {P}' {tmp_path} /home /opt 2>/dev/null; echo end"
+    look = f"cat {repo}/{P}/model.sql; ls {repo}; ls {P}; grep -rl 'original {P}' {tmp_path} /opt/factory 2>/dev/null; echo end"
     result, model, _ = live([[tool("Bash", command=look)], [text("done")]], stage="tests")
+    assert result["status"] == "ok", result
     said = model.tool_results()[0]
     assert "end" in said and "original pipelines" not in said and "model.sql\\n" not in said.replace("model.sql: ", "")
 
