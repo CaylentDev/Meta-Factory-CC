@@ -1,14 +1,14 @@
-# T1 feasibility: result so far (2026-12-24)
+# T1 feasibility: result (2026-12-25)
 
-**The data stack works. The Kubernetes half is still unproven**, because the build sandbox cannot start a cluster. It
-runs next on a GitHub-hosted runner, which is where staging will live anyway.
+**The data stack works, and all of it fits on one GitHub-hosted runner.** One finding changes the design: production must
+refuse staging traffic itself, because staging's own egress rule starts about a second late for a new pod.
 
 | Question | Result |
 | --- | --- |
 | Can dbt write Iceberg through DuckDB and a REST catalog? | Yes. An incremental `merge` model, partitioned by `day(service_date)`, created and updated |
 | Does a rerun create duplicates? | No. Three runs of 1,000 rows, the last with changed values, left 1,000 rows, 1,000 distinct keys and the new total |
 | Is the result real Iceberg? | Yes. Read back with PyIceberg, a separate implementation |
-| Do time travel and rollback work? | Yes, on a PyIceberg-written table: the old snapshot was readable, and rollback restored its rows and total. Rollback of a dbt-written table is not yet tested |
+| Do time travel and rollback work? | Yes, on a PyIceberg-written table: the old snapshot was readable, and rollback restored its rows and total. Rollback of the dbt-written table passed in the cluster run |
 | Does Dagster run the model as a daily partition? | Yes, with Postgres storage, in about 7 seconds |
 | Memory | About 0.85 GB for Dagster (webserver and daemon), Lakekeeper, SeaweedFS and Postgres together, idle. The cluster itself is not included |
 
