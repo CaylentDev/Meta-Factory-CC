@@ -39,7 +39,8 @@ def check(v):
 
 def rollback():
     t = table()
-    first = t.snapshots()[0].snapshot_id
+    # Lakekeeper lists snapshots in no particular order, so the first in the list is not the oldest.
+    first = min(t.snapshots(), key=lambda s: s.sequence_number).snapshot_id
     before = t.scan(snapshot_id=first).to_arrow()
     print("time travel rows", before.num_rows)
     t.manage_snapshots().rollback_to_snapshot(first).commit()

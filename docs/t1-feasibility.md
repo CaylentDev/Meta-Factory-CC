@@ -26,6 +26,10 @@ SeaweedFS 4.59, Postgres 17.
 4. **An unchanged rerun still writes a new snapshot.** Row results are the same, but snapshot counts are not a sign of
    changed data, and old snapshots need expiry.
 5. **Lakekeeper's image is published on quay.io.** We used its GitHub release binary, which works.
+6. **Pick snapshots by sequence number, never by list position.** Lakekeeper returns a table's snapshots in no particular
+   order. In 12 test tables, the first one listed was the oldest only once; sorting by sequence number was right every
+   time. The spike's rollback used the first one listed, so it passed once by luck and then failed twice. T8's rollback
+   must name the snapshot it recorded before the deploy.
 
 ## Cluster half: passed on a hosted runner
 
