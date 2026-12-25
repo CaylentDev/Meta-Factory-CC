@@ -4,6 +4,7 @@ A pattern is an exact path, or a directory followed by ``/**``. Matching folds c
 ``EVALS/x`` and ``evals/x`` are the same file on some machines.
 """
 import json
+import re
 import unicodedata
 from pathlib import Path
 
@@ -49,3 +50,11 @@ def overlap(a: str, b: str) -> bool:
     """True when some path could match both patterns."""
     base = lambda pat: pat[:-3] if pat.endswith("/**") else pat
     return matches(base(a), b) or matches(base(b), a)
+
+
+def slug(change: str) -> str:
+    """The pipeline name for a change folder: changes/0002-claims-enrichment -> claims_enrichment."""
+    found = re.fullmatch(r"changes/\d{4}-([a-z0-9]+(?:-[a-z0-9]+)*)/?", change)
+    if not found or found[1] in ("gates", "maintain", "pipeline", "staging", "github"):
+        raise ValueError(f"{change!r} is not a change folder for a pipeline")
+    return found[1].replace("-", "_")

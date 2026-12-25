@@ -12,7 +12,7 @@ jobs:
   gates:
     name: Gate tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -26,6 +26,13 @@ jobs:
           echo "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa" | sha256sum --check
           sudo install -m 0755 opa /usr/local/bin/opa && rm opa
       - run: pip install -r requirements-dev.txt
+      - name: Install Claude Code and its shell sandbox (no model is called)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends bubblewrap socat
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
+          sudo useradd --create-home factory-agent
+          # Ubuntu 24.04 stops ordinary users from creating the namespaces that the shell sandbox is made of.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: python -m gates.validate_spec changes/*
       - name: Policy tests
         run: |

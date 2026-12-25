@@ -3,6 +3,7 @@
   "allowManagedPermissionRulesOnly": true,
   "permissions": {
     "disableBypassPermissionsMode": "disable",
+    "allow": ["Bash"],
     "deny": ["WebFetch", "WebSearch"]
   },
   "sandbox": {

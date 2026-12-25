@@ -9,12 +9,14 @@ hand. It does not yet run agents or deploy anything. Phase 1 turns it into a blu
 | --- | --- |
 | [Intent](changes/0001-golden-batch-elt/intent.md), [spec](changes/0001-golden-batch-elt/spec.md), [plan](changes/0001-golden-batch-elt/plan.md) | What Phase 0 is, how it works, what is left |
 | [Feasibility result](docs/t1-feasibility.md) | What was tried on the data stack, and what is still unproven |
+| [Agents and gateway](docs/t6-agents.md) | How an agent is confined, and what its tests prove |
 | [AGENTS.md](AGENTS.md) | Rules for any agent working here |
 
 ## Run the checks
 
 Needs Linux, Python 3.12, and [OPA](https://github.com/open-policy-agent/opa/releases) 1.23 on the `PATH`.
-Run as root to include the read-only mount tests, which are skipped otherwise.
+Run as root to include the confinement tests, which are skipped otherwise. The agent tests also need Claude Code 2.1.358,
+`bubblewrap`, `socat` and a user named `factory-agent`; [CI](.github/workflows/ci.yml) shows the setup. No test calls a model.
 
 ```
 pip install -r requirements-dev.txt

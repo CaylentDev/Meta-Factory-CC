@@ -1,0 +1,32 @@
+{
+  "tests": {
+    "agent": "test-author",
+    "visible": ["{change}/spec.md", "{change}/spec.yaml", "contracts/**", "evals/{slug}/**", "fixtures/**"],
+    "writable": ["evals/{slug}/**", "contracts/**"],
+    "prompt": "Write the acceptance tests and data contracts for {change}/spec.md."
+  },
+  "plan": {
+    "agent": "builder",
+    "visible": ["{change}/spec.md", "{change}/spec.yaml", "{change}/plan.md", "contracts/**", "evals/{slug}/**", "fixtures/**", "{allowed}"],
+    "writable": ["{change}/plan.md"],
+    "prompt": "Write {change}/plan.md for {change}/spec.md. Do not write any code yet."
+  },
+  "build": {
+    "agent": "builder",
+    "visible": ["{change}/spec.md", "{change}/spec.yaml", "{change}/plan.md", "contracts/**", "evals/{slug}/**", "fixtures/**", "{allowed}"],
+    "writable": ["{allowed}"],
+    "prompt": "Implement {change}/plan.md. If .factory/failure.json exists, it says why the last attempt was refused: fix that."
+  },
+  "plan-review": {
+    "agent": "plan-reviewer",
+    "visible": ["{change}/spec.md", "{change}/spec.yaml", "{change}/plan.md", "contracts/**", "evals/{slug}/**", "REVIEW.md", "REVIEW.local.md"],
+    "writable": [],
+    "prompt": "Review {change}/plan.md against {change}/spec.md."
+  },
+  "code-review": {
+    "agent": "code-reviewer",
+    "visible": ["{change}/spec.md", "{change}/spec.yaml", "{change}/plan.md", "contracts/**", "evals/{slug}/**", "fixtures/**", "REVIEW.md", "REVIEW.local.md", "{allowed}"],
+    "writable": [],
+    "prompt": "Review the change in .factory/change.diff against {change}/spec.md and {change}/plan.md."
+  }
+}

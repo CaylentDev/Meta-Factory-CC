@@ -1,5 +1,5 @@
 """AC-04: a hook that cannot decide blocks. The crash, hang and missing-file cases also depend on Claude Code
-honoring ``onFailure: block``; test_live_hook_failure.py proves that with the real CLI (plan task T6)."""
+honoring ``onFailure: block``; test_live_agent.py proves that with the real CLI."""
 import json
 
 import pytest

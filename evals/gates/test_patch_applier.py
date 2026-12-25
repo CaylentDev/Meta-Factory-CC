@@ -134,7 +134,8 @@ def test_scope_comes_from_the_base_commit_not_the_patch(repo):
 
 
 @pytest.mark.parametrize("mode,good,bad", [
-    ("tests", "evals/new.py", "pipelines/claims_enrichment/x.sql"),
+    ("tests", "evals/claims_enrichment/new.py", "pipelines/claims_enrichment/x.sql"),
+    ("tests", "contracts/new.yaml", "evals/gates/test_lock.py"),
     ("plan", f"{CHANGE}/plan.md", f"{CHANGE}/spec.md"),
     ("spec", f"{CHANGE}/spec.md", "evals/new.py"),
 ])
