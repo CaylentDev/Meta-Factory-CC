@@ -1,0 +1,9 @@
+{
+  "protected_paths": [
+    "evals/**", "contracts/**", "changes/**", "schemas/**", "fixtures/**",
+    "REVIEW.md", "bands.yaml", "factory-manifest.yaml", "CLAUDE.md", "AGENTS.md",
+    ".claude/**", ".devcontainer/**", "devcontainer.json",
+    ".copier-answers.yml", ".factory-lock.yaml", ".github/**",
+    "policy/**", "gates/**", "infra/**", "verify.sh", "VERIFICATION.md"
+  ]
+}

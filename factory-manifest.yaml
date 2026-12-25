@@ -1,0 +1,9 @@
+schema_version: "1.0"
+domain: claims
+profile: batch-elt
+data_classification: internal   # synthetic claims only; real claims would be regulated and are refused
+risk_tier: standard
+staging_data: synthetic
+model_endpoint:
+  name: anthropic-api
+  zdr: false                    # keeps every run at internal or below (policy rule 5)
