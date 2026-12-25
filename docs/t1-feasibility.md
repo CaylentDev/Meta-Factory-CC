@@ -27,7 +27,28 @@ SeaweedFS 4.59, Postgres 17.
    changed data, and old snapshots need expiry.
 5. **Lakekeeper's image is published on quay.io.** We used its GitHub release binary, which works.
 
-## Still to run
+## Cluster half: passed on a hosted runner
 
-kind with all services, the network policy negative test, and time and peak memory on a hosted runner.
-In the sandbox, kind failed because container processes may not lower `oom_score_adj` (a missing host privilege).
+One GitHub-hosted runner (4 CPUs, 16 GB) holds the whole stack. Figures from the run on commit 992ca32.
+
+| Check | Result |
+| --- | --- |
+| Images built and cluster ready | 62 s |
+| All services ready | 127 s |
+| Three dbt runs in Dagster and one rollback finished | 171 s |
+| Total, including network checks | 277 s |
+| Peak memory on the runner | 2.7 GB of 16 GB (0.9 GB was in use before the start) |
+
+The generated table is small (1,000 rows), so memory for a larger sample is not measured.
+
+**A new pod is not covered by its own egress rule at once.** With only the staging egress rule, a new pod reached the
+production store on its first two tries, then was refused on the next 22 (one try about every half second). kind's network
+plugin applies rules shortly after a pod starts. An egress rule alone therefore does not meet the spec's isolation requirement.
+
+**Fix:** production also has an ingress rule that accepts only its own pods. With both rules, five new staging pods were
+refused from their first try. T8 must keep both rules, and its negative test must probe from pod start. Not tested: a
+*production* pod that has just started, whose own ingress rule could lag in the same way. T8 must cover that case.
+
+**Service variables:** pods need `enableServiceLinks: false`, or Kubernetes sets `S3_PORT` and SeaweedFS exits.
+
+kind does not run in the development sandbox, because container processes there may not lower `oom_score_adj`.
