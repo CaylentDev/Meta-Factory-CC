@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 AUDIENCE = "https://api.anthropic.com"
+FLAGS = "oauth-2025-04-20,oidc-federation-2026-04-01"  # what Anthropic's own SDK sends with this exchange
 IDS = {"federation_rule_id": "ANTHROPIC_FEDERATION_RULE_ID", "organization_id": "ANTHROPIC_ORGANIZATION_ID",
        "service_account_id": "ANTHROPIC_SERVICE_ACCOUNT_ID", "workspace_id": "ANTHROPIC_WORKSPACE_ID"}
 
@@ -29,7 +30,7 @@ def exchange(upstream: str) -> tuple[str, int]:
     """(token, seconds it lasts)"""
     url = f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={urllib.parse.quote(AUDIENCE, safe='')}"
     identity = ask(url, {"authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"})["value"]
-    got = ask(f"{upstream}/v1/oauth/token", {}, {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": identity,
+    got = ask(f"{upstream}/v1/oauth/token", {"anthropic-beta": FLAGS}, {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": identity,
                                                  **{field: os.environ[name] for field, name in IDS.items()}})
     return got["access_token"], int(got["expires_in"])
 
