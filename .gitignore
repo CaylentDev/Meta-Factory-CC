@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 *.patch
 verification-report.json
+.terraform/
+*.tfstate*

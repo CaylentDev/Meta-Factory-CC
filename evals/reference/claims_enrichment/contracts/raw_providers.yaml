@@ -1,0 +1,17 @@
+schema_version: '1.0'
+dataset: raw.providers
+columns:
+- name: provider_id
+  type: string
+  nullable: false
+- name: provider_name
+  type: string
+  nullable: true
+- name: specialty
+  type: string
+  nullable: true
+- name: state
+  type: string
+  nullable: true
+unique:
+- provider_id

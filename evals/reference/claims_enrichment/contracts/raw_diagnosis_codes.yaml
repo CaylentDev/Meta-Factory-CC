@@ -1,0 +1,14 @@
+schema_version: '1.0'
+dataset: raw.diagnosis_codes
+columns:
+- name: diagnosis_code
+  type: string
+  nullable: false
+- name: description
+  type: string
+  nullable: true
+- name: category
+  type: string
+  nullable: true
+unique:
+- diagnosis_code

@@ -1,0 +1,176 @@
+# enableServiceLinks is off everywhere: Kubernetes would otherwise set S3_PORT, which SeaweedFS reads as a setting.
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: staging}
+spec: {selector: {app: postgres}, ports: [{port: 5432, targetPort: 5432, protocol: TCP}]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-init, namespace: staging}
+data: {init.sql: "create database dagster; create database lakekeeper;"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres, namespace: staging}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          env: [{name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: staging, key: pg_password}}}]
+          volumeMounts: [{name: init, mountPath: /docker-entrypoint-initdb.d}]
+          readinessProbe: {exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1, -d, lakekeeper]}, periodSeconds: 2}
+      volumes: [{name: init, configMap: {name: postgres-init}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: s3, namespace: staging}
+spec: {selector: {app: s3}, ports: [{port: 8333, targetPort: 8333, protocol: TCP}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: s3, namespace: staging}
+spec:
+  selector: {matchLabels: {app: s3}}
+  template:
+    metadata: {labels: {app: s3}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: s3
+          image: ${s3_image}
+          args: [server, -s3, -s3.config=/etc/s3/s3.json, -dir=/data]
+          volumeMounts: [{name: config, mountPath: /etc/s3}]
+          readinessProbe: {tcpSocket: {port: 8333}, periodSeconds: 2}
+      volumes: [{name: config, secret: {secretName: staging, items: [{key: s3.json, path: s3.json}]}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: lakekeeper, namespace: staging}
+spec: {selector: {app: lakekeeper}, ports: [{port: 8181, targetPort: 8181, protocol: TCP}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lakekeeper, namespace: staging}
+spec:
+  selector: {matchLabels: {app: lakekeeper}}
+  template:
+    metadata: {labels: {app: lakekeeper}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      initContainers:
+        - name: migrate
+          image: ${lakekeeper_image}
+          args: [migrate]
+          envFrom: [{secretRef: {name: lakekeeper}}]
+      containers:
+        - name: lakekeeper
+          image: ${lakekeeper_image}
+          args: [serve]
+          envFrom: [{secretRef: {name: lakekeeper}}]
+          readinessProbe: {httpGet: {path: /health, port: 8181}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: collector, namespace: staging}
+data:
+  config.yaml: |
+    receivers:
+      otlp: {protocols: {http: {endpoint: 0.0.0.0:4318}}}
+      webhookevent: {endpoint: 0.0.0.0:8088, path: /lineage}
+    exporters:
+      file/lineage: {path: /data/lineage.jsonl, flush_interval: 200ms}
+      file/traces: {path: /data/traces.jsonl, flush_interval: 200ms}
+    service:
+      pipelines:
+        logs: {receivers: [webhookevent], exporters: [file/lineage]}
+        traces: {receivers: [otlp], exporters: [file/traces]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: collector, namespace: staging}
+spec:
+  selector: {app: collector}
+  ports:
+    - {name: traces, port: 4318, targetPort: 4318, protocol: TCP}
+    - {name: lineage, port: 8088, targetPort: 8088, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: collector, namespace: staging}
+spec:
+  selector: {matchLabels: {app: collector}}
+  template:
+    metadata: {labels: {app: collector}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: collector
+          image: ${collector_image}
+          args: [--config=/etc/collector/config.yaml]
+          volumeMounts: [{name: config, mountPath: /etc/collector}, {name: data, mountPath: /data}]
+          readinessProbe: {tcpSocket: {port: 8088}, periodSeconds: 2}
+        # The collector's own image has no shell, so this is where its files are read.
+        - name: reader
+          image: ${s3_image}
+          command: [sleep, infinity]
+          volumeMounts: [{name: data, mountPath: /data, readOnly: true}]
+      volumes: [{name: config, configMap: {name: collector}}, {name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: pipeline, namespace: staging}
+data: {FACTORY_TARGET: staging, FACTORY_COLLECTOR: collector, LAKE_CATALOG: "http://lakekeeper:8181/catalog", LAKE_WAREHOUSE: staging, S3_HOST: "s3:8333"}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dagster, namespace: staging}
+spec: {selector: {app: dagster}, ports: [{port: 3000, targetPort: 3000, protocol: TCP}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dagster, namespace: staging}
+spec:
+  selector: {matchLabels: {app: dagster}}
+  template:
+    metadata: {labels: {app: dagster}}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: webserver
+          image: ${pipeline_image}
+          command: [dagster-webserver, -h, 0.0.0.0, -p, "3000", -m, "pipelines.${pipeline}.definitions"]
+          envFrom: [{configMapRef: {name: pipeline}}, {secretRef: {name: pipeline}}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+          readinessProbe: {httpGet: {path: /server_info, port: 3000}, periodSeconds: 3, timeoutSeconds: 5}
+        - name: daemon
+          image: ${pipeline_image}
+          command: [dagster-daemon, run, -m, "pipelines.${pipeline}.definitions"]
+          envFrom: [{configMapRef: {name: pipeline}}, {secretRef: {name: pipeline}}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+# Staging pods may talk only to staging pods, and to cluster DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: staging-egress, namespace: staging}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {}}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release record: what staging accepted, and what promotion may deploy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "change", "spec_id", "commit", "image", "digest", "lock_sha256", "metrics", "slos", "tables"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "change": {"type": "string", "pattern": "^changes/\\d{4}-[a-z0-9-]+$"},
+    "spec_id": {"type": "string"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "image": {"type": "string"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+    "slos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["staging_run_minutes", "freshness_minutes", "success_rate"],
+      "properties": {
+        "staging_run_minutes": {"type": "number"},
+        "freshness_minutes": {"type": "number"},
+        "success_rate": {"type": "number"}
+      }
+    },
+    "tables": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rows", "digest", "snapshot"],
+        "properties": {"rows": {"type": "integer", "minimum": 1}, "digest": {"type": "string"}, "snapshot": {"type": "string"}}
+      }
+    }
+  }
+}

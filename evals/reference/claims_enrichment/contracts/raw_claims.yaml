@@ -1,0 +1,33 @@
+schema_version: '1.0'
+dataset: raw.claims
+columns:
+- name: claim_id
+  type: string
+  nullable: true
+- name: member_id
+  type: string
+  nullable: true
+- name: member_name
+  type: string
+  nullable: true
+- name: ssn
+  type: string
+  nullable: true
+- name: date_of_birth
+  type: date
+  nullable: true
+- name: provider_id
+  type: string
+  nullable: true
+- name: diagnosis_code
+  type: string
+  nullable: true
+- name: service_date
+  type: date
+  nullable: true
+- name: submitted_date
+  type: date
+  nullable: true
+- name: billed_amount
+  type: decimal(12,2)
+  nullable: true
