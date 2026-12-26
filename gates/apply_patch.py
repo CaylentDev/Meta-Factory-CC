@@ -71,19 +71,12 @@ def check(changes, allowed, protected) -> list[str]:
         if hit:
             problems.append(f"{shown}: protected by {hit}")
             continue
-        if not any(paths.matches(path, a) and _same_case(path, a) for a in allowed):
+        if not any(paths.within(path, a) for a in allowed):
             problems.append(f"{shown}: outside the allowed paths")
         for mode in (old_mode, new_mode):
             if mode not in (REGULAR, ABSENT):
                 problems.append(f"{shown}: file mode {mode} is not a regular file")
     return problems
-
-
-def _same_case(path: str, pattern: str) -> bool:
-    """Protection folds case so it catches more; permission is exact so it grants less."""
-    if pattern.endswith("/**"):
-        return path.startswith(pattern[:-2])
-    return path == pattern
 
 
 def build_commit(repo, base: str, patch: bytes, mode: str, change: str, message: str) -> str:

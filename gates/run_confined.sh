@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Run a command as an unprivileged user in a workspace where only the allowed folders can be written.
 #
-#   run_confined.sh [--gateway SOCKET] [--managed DIR] [--hide DIR]... [--read-only] WORKSPACE USER [ALLOWED_DIR...] -- COMMAND [ARG...]
+#   run_confined.sh [--gateway SOCKET | --offline] [--managed DIR] [--hide DIR]... [--read-only] WORKSPACE USER [ALLOWED_DIR...] -- COMMAND [ARG...]
 #
 # Needs root. The whole workspace is mounted read-only in a private mount namespace, then each allowed folder is
 # mounted back writable. File ownership does not matter, and neither do symlinks, because the kernel refuses the write.
 #
 #   --gateway  gives the command a network of its own with nothing on it but 127.0.0.1:8787, which leads to this socket
+#   --offline  gives it a network with nothing on it at all
 #   --managed  mounts DIR/managed-settings.json and DIR/path_guard.py where Claude Code and its hook expect them
 #   --hide     covers a folder, such as the full repository, so that the command cannot read it
 #   --read-only  allows no folder at all; without it, naming no folder is an error
@@ -14,18 +15,19 @@ set -euo pipefail
 
 if [ "${FACTORY_CONFINED:-}" != 1 ]; then
   [ "$(id -u)" = 0 ] || { echo "run_confined: must run as root" >&2; exit 97; }
-  net=(); for arg in "$@"; do case $arg in --gateway) net=(--net);; --) break;; esac; done
+  net=(); for arg in "$@"; do case $arg in --gateway|--offline) net=(--net);; --) break;; esac; done
   # The process namespace makes sure nothing the command started outlives it.
   exec env FACTORY_CONFINED=1 unshare --mount --propagation private --pid --fork --kill-child --mount-proc "${net[@]}" -- "$0" "$@"
 fi
 
 fail() { echo "run_confined: $1" >&2; exit 97; }
-gateway=; managed=; hidden=(); read_only=
+gateway=; managed=; hidden=(); read_only=; offline=
 while :; do
   case "${1:-}" in
     --gateway) gateway=$(realpath -e "$2"); shift 2 ;;
     --managed) managed=$(realpath -e "$2"); shift 2 ;;
     --hide) hidden+=("$(realpath -e "$2")"); shift 2 ;;
+    --offline) offline=1; shift ;;
     --read-only) read_only=1; shift ;;
     *) break ;;
   esac
@@ -62,8 +64,10 @@ if [ -n "$managed" ]; then
   [ -s /etc/claude-code/managed-settings.json ] || fail "no managed settings"
 fi
 
-if [ -n "$gateway" ]; then
-  here=$(dirname "$(realpath -e "$0")")
+here=$(dirname "$(realpath -e "$0")")
+if [ -n "$offline" ]; then
+  python3 -I "$here/forward.py" --loopback-only
+elif [ -n "$gateway" ]; then
   exec {ready}< <(exec python3 -I "$here/forward.py" 8787 "$gateway" "$(id -u "$user")" "$(id -g "$user")")
   read -r -t 10 -u "$ready" line && [ "$line" = ready ] || fail "the gateway forwarder did not start"
   exec {ready}<&-

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plan.schema.json",
+  "title": "Plan frontmatter, written by the Builder and checked by G1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "spec_id", "paths", "criteria", "design"],
+  "$defs": {"answer": {"type": "string", "minLength": 30}},
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "spec_id": {"type": "string"},
+    "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*(/\\*\\*)?$"}},
+    "criteria": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^evals/[A-Za-z0-9_/]+\\.py::test_[a-z0-9_]+$"}}
+    },
+    "design": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reruns", "partitions", "backfill", "late_data", "failures"],
+      "properties": {
+        "reruns": {"$ref": "#/$defs/answer"}, "partitions": {"$ref": "#/$defs/answer"}, "backfill": {"$ref": "#/$defs/answer"},
+        "late_data": {"$ref": "#/$defs/answer"}, "failures": {"$ref": "#/$defs/answer"}
+      }
+    }
+  }
+}

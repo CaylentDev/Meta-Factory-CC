@@ -52,6 +52,13 @@ def overlap(a: str, b: str) -> bool:
     return matches(base(a), b) or matches(base(b), a)
 
 
+def within(path: str, allowed: str) -> bool:
+    """Whether everything ``path`` names is inside ``allowed``. Exact case, so it grants less than protection catches."""
+    if allowed.endswith("/**"):
+        return path.startswith(allowed[:-2]) or path == allowed
+    return path == allowed
+
+
 def slug(change: str) -> str:
     """The pipeline name for a change folder: changes/0002-claims-enrichment -> claims_enrichment."""
     found = re.fullmatch(r"changes/\d{4}-([a-z0-9]+(?:-[a-z0-9]+)*)/?", change)

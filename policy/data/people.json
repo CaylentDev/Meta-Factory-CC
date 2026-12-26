@@ -1,0 +1,5 @@
+{
+  "note": "Spec owners are named by person. This says which GitHub login speaks for each of them.",
+  "people": {"Michael": "BreakthruDevelopment"},
+  "code_owners": ["BreakthruDevelopment"]
+}
