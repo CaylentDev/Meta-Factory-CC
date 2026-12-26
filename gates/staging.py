@@ -236,14 +236,14 @@ class Staging:
     def leaks(self, seen: dict) -> dict:
         """How many lines of each log hold an identifier or one of this cluster's secrets. Never the lines themselves."""
         texts = {f"logs of {d}": self.k("-n", "staging", "logs", f"deploy/{d}", "--all-containers", "--tail=-1") for d in ("postgres", "s3", "lakekeeper", "collector", "dagster")}
-        for c in ("webserver", "daemon"):
-            texts[f"run logs in {c}"] = self.k("-n", "staging", "exec", "deploy/dagster", "-c", c, "--", "sh", "-c", "find /tmp/dagster -type f -exec cat {} + 2>/dev/null || true")
+        # Both Dagster containers write to the same folder.
+        texts["Dagster's run logs"] = self.k("-n", "staging", "exec", "deploy/dagster", "-c", "daemon", "--", "sh", "-c", "find /tmp/dagster -type f -exec cat {} +")
         texts["Dagster's database"] = self.k("-n", "staging", "exec", "deploy/postgres", "--", "pg_dump", "-U", "postgres", "dagster")
         texts["telemetry"] = "\n".join(json.dumps(x) for x in seen["lineage"] + seen["spans"])
         needles = [seen["expected"]["marker"], *self.secrets.values()]
         found = {where: sum(any(n in line for n in needles) or redact(line)[1] > 0 for line in text.splitlines()) for where, text in texts.items()}
         # An empty log here means it was not read, not that it is clean.
-        return {**found, **{where: None for where in ("run logs in daemon", "Dagster's database", "telemetry") if not texts[where].strip()}}
+        return {**found, **{where: None for where in ("Dagster's run logs", "Dagster's database", "telemetry") if not texts[where].strip()}}
 
 
 def parse(text: str) -> dict:
