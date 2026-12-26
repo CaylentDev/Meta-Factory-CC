@@ -2,6 +2,8 @@
 
 ``judge`` takes plain data collected by gates/staging.py and touches no cluster, so every rule here can be tested without one.
 """
+import hashlib
+import json
 import re
 from collections import Counter
 
@@ -25,6 +27,9 @@ def provenance(head: str, seen: dict) -> list[str]:
     problems, digest = [], seen.get("digest") or ""
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         return ["no image digest was recorded"]
+    support = seen.get("support") or {}
+    if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", str(support.get(name))) for name in ("lakekeeper", "acceptance")):
+        problems.append("the digests of the factory's own images were not recorded")
     if seen.get("revision") != head:
         problems.append(f"the image is labelled with commit {seen.get('revision')}, not {head}")
     running = seen.get("images") or {}
@@ -139,10 +144,14 @@ def leaks(seen: dict) -> list[str]:
             for where, lines in found.items() if lines != 0]
 
 
-def release(change: str, spec: dict, head: str, lock_digest: str, seen: dict, verdict: Verdict) -> dict:
+def lock_digest(lock: dict) -> str:
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()
+
+
+def release(change: str, spec: dict, head: str, lock_sha256: str, seen: dict, verdict: Verdict) -> dict:
     """What was accepted. Promotion deploys exactly this digest, and nothing without such a record."""
     if not verdict.passed:
         raise ValueError("only an accepted change gets a release record")
     return {"schema_version": "1.0", "change": change, "spec_id": spec["id"], "commit": head, "image": seen["image"], "digest": seen["digest"],
-            "lock_sha256": lock_digest, "metrics": verdict.details["metrics"], "slos": verdict.details["slos"],
+            "support": seen["support"], "lock_sha256": lock_sha256, "metrics": verdict.details["metrics"], "slos": verdict.details["slos"],
             "tables": {name: {k: t[k] for k in ("rows", "digest", "snapshot")} for name, t in seen["tables"]["rerun"].items()}}

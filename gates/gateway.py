@@ -33,6 +33,7 @@ FIELDS = {"model", "messages", "system", "tools", "tool_choice", "max_tokens", "
           "context_management", "stop_sequences", "cache_control"}
 INLINE_SOURCES = {"base64", "text", "content"}
 DELTAS = {"text_delta": "text", "input_json_delta": "partial_json", "thinking_delta": "thinking"}
+TOKEN_FLAG = "oauth-2025-04-20"
 
 
 class Refused(Exception):
@@ -237,6 +238,10 @@ class Handler(BaseHTTPRequestHandler):
         for name in ("anthropic-version", "anthropic-beta"):
             if self.headers.get(name):
                 headers[name] = self.headers[name]
+        if "authorization" in headers:
+            # The API takes a short-lived token only with this flag. The agent does not know which credential is used.
+            flags = [f.strip() for f in headers.get("anthropic-beta", "").split(",") if f.strip()]
+            headers["anthropic-beta"] = ",".join(dict.fromkeys([*flags, TOKEN_FLAG]))
         connection = self.server.connect()
         try:
             try:

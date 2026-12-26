@@ -1,0 +1,36 @@
+name: Factory tools
+description: Python packages, OPA, kind, OpenTofu, Claude Code and the unprivileged users that a factory run needs
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+      with:
+        python-version: "3.12"
+    - name: OPA 1.23.3, kind 0.33.0 and OpenTofu 1.13.13
+      shell: bash
+      run: |
+        cd "$(mktemp -d)"
+        curl -sSfL -o opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+        curl -sSfL -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+        curl -sSfL -o tofu.zip https://github.com/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.zip
+        sha256sum --check <<'SUMS'
+        eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  opa
+        aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind
+        fd5382d25a14f19fd03c6190407bd1e940492b81cbf72c00a6d0743a0eba7068  tofu.zip
+        SUMS
+        unzip -q tofu.zip tofu
+        sudo install -m 0755 opa kind tofu /usr/local/bin/
+    - name: Python packages
+      shell: bash
+      run: |
+        pip install --require-hashes -r infra/image/requirements.txt
+        pip install -r requirements-dev.txt
+    - name: Claude Code and the shell sandbox
+      shell: bash
+      run: |
+        sudo apt-get install -y -q --no-install-recommends bubblewrap socat
+        npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
+        sudo useradd --create-home factory-agent
+        sudo useradd --create-home factory-gateway
+        # Ubuntu 24.04 stops ordinary users from creating the namespaces that the shell sandbox is made of.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

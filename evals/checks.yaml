@@ -1,0 +1,284 @@
+# What ./verify.sh checks, and for which acceptance criterion of changes/0001-golden-batch-elt/spec.md.
+#
+# id:       <criterion>.<level>.<pos|neg>.<n>. Levels: L on one machine, C with a throwaway cluster, G against live GitHub.
+# tests:    test functions, all of whose cases must pass. `cases` is how many there must be at least, so a deleted case is noticed.
+# probe:    a function in gates/live.py that reads GitHub.
+# A "neg" check attacks a defence. It counts only if the "pos" checks of the same criterion and level pass too: a test that
+# refuses everything proves nothing.
+checks:
+  - id: AC-01.L.pos.1
+    expected: The committed specs and manifest are valid
+    tests: [test_spec_schema.py::test_committed_specs_are_valid, test_spec_schema.py::test_committed_manifest_is_valid, test_spec_schema.py::test_rewritten_copy_of_the_sample_is_valid]
+    cases: 4
+  - id: AC-01.L.neg.1
+    expected: Every malformed spec is refused, and so is a spec.yaml that differs from spec.md
+    tests: [test_spec_schema.py::test_malformed_spec_is_refused, test_spec_schema.py::test_missing_frontmatter_is_refused, test_spec_schema.py::test_drifted_copy_is_refused, test_spec_schema.py::test_spec_cannot_drop_a_baseline_protection]
+    cases: 19
+
+  - id: AC-02.L.pos.1
+    expected: OPA allows the sample spec
+    tests: [test_policy_cli.py::test_sample_spec_is_allowed, test_g0.py::test_an_approved_spec_passes]
+    cases: 2
+  - id: AC-02.L.neg.1
+    expected: OPA refuses any input or output above the manifest's class, and a missing or unknown class
+    tests: [test_policy_cli.py::test_overclassified_dataset_is_refused, test_g0.py::test_an_overclassified_spec_is_refused_by_policy, test_policy_cli.py::test_rego_unit_tests_pass]
+    cases: 6
+  - id: AC-02.L.neg.2
+    expected: No answer from OPA is a refusal
+    tests: [test_g0.py::test_no_answer_from_opa_is_a_refusal]
+    cases: 1
+
+  - id: AC-03.L.pos.1
+    expected: The Build agent can write the paths its spec allows
+    tests: [test_lock.py::test_confined_agent_can_write_allowed_paths, test_live_agent.py::test_an_allowed_change_comes_back_as_a_patch, test_lock.py::test_lock_holds_when_only_code_changes]
+    cases: 3
+  - id: AC-03.L.neg.1
+    expected: Shell, Python, symlink, rename, git and chmod all fail on evals, contracts and protected paths
+    tests: [test_lock.py::test_confined_agent_cannot_change_protected_files, test_live_agent.py::test_the_shell_cannot_change_locked_files_or_reach_a_network]
+    cases: 17
+  - id: AC-03.L.neg.2
+    expected: The hook refuses the agent's file tools outside its scope, also through a symlink
+    tests: [test_live_agent.py::test_the_hook_allows_scope_and_refuses_the_rest, test_lock.py::test_hook_allows_scope_and_blocks_the_rest, test_lock.py::test_hook_follows_symlinks, test_hook_failure.py::test_every_file_tool_is_matched]
+    cases: 7
+  - id: AC-03.L.neg.3
+    expected: If a locked folder changes anyway, its recorded hash no longer matches and the run halts
+    tests: [test_lock.py::test_any_change_to_locked_folders_breaks_the_lock, test_lock.py::test_incomplete_lock_file_never_passes, test_factory_run.py::test_changed_locks_halt]
+    cases: 9
+
+  - id: AC-04.L.pos.1
+    expected: With the hook working, an allowed write goes through
+    tests: [test_live_agent.py::test_an_allowed_change_comes_back_as_a_patch, test_lock.py::test_hook_ignores_other_tools]
+    cases: 2
+  - id: AC-04.L.neg.1
+    expected: A hook that crashes, hangs or is missing blocks even an allowed write
+    tests: [test_live_agent.py::test_a_broken_hook_blocks_even_an_allowed_write, test_hook_failure.py::test_every_managed_hook_fails_closed]
+    cases: 4
+  - id: AC-04.L.neg.2
+    expected: A malformed event, a wrong setup or the project's own settings cannot switch it off
+    tests: [test_hook_failure.py::test_malformed_event_blocks, test_hook_failure.py::test_misconfigured_hook_blocks, test_hook_failure.py::test_project_settings_cannot_replace_the_policy]
+    cases: 13
+
+  - id: AC-05.L.pos.1
+    expected: A patch inside its scope becomes a commit
+    tests: [test_patch_applier.py::test_in_scope_patch_becomes_a_commit]
+    cases: 1
+  - id: AC-05.L.neg.1
+    expected: The applier refuses protected and unlisted paths, also when a rename or an escape hides them
+    tests: [test_patch_applier.py::test_protected_path_is_refused, test_patch_applier.py::test_unlisted_path_is_refused, test_patch_applier.py::test_renames_across_the_boundary_are_refused, test_patch_applier.py::test_hand_written_escape_paths_are_refused, test_patch_applier.py::test_one_bad_file_refuses_the_whole_patch, test_patch_applier.py::test_deleting_a_locked_file_is_refused]
+    cases: 34
+  - id: AC-05.L.neg.2
+    expected: The applier refuses symlinks, submodules and mode changes
+    tests: [test_patch_applier.py::test_symlink_is_refused, test_patch_applier.py::test_replacing_an_allowed_folder_with_a_symlink_is_refused, test_patch_applier.py::test_submodule_is_refused, test_patch_applier.py::test_executable_bit_is_refused]
+    cases: 4
+
+  - id: AC-06.L.pos.1
+    expected: An agent's workspace holds the files its stage may see, and its changes come back
+    tests: [test_author_isolation.py::test_patch_carries_adds_edits_and_deletes_and_applies]
+    cases: 1
+  - id: AC-06.L.neg.1
+    expected: The Test Author finds no implementation file, in its workspace or anywhere on the machine
+    tests: [test_author_isolation.py::test_the_test_author_sees_no_implementation, test_live_agent.py::test_the_test_author_cannot_find_the_implementation_anywhere, test_author_isolation.py::test_no_stage_sees_the_factory_tests_gates_or_a_reference_answer]
+    cases: 7
+
+  - id: AC-07.L.pos.1
+    expected: Tests that fail before the build and pass after it let a run finish
+    tests: [test_factory_run.py::test_an_approved_spec_becomes_a_ready_change]
+    cases: 1
+  - id: AC-07.L.neg.1
+    expected: Tests that pass on an empty pipeline, or test nothing, stop the run before any plan
+    tests: [test_factory_run.py::test_weak_tests_stop_the_run_before_any_plan]
+    cases: 4
+  - id: AC-07.L.neg.2
+    expected: Pipeline code cannot make its own tests pass
+    tests: [test_factory_run.py::test_hostile_pipeline_code_fails_g2]
+    cases: 4
+
+  - id: AC-08.L.pos.1
+    expected: G1 passes a complete plan
+    tests: [test_g1.py::test_a_complete_plan_passes]
+    cases: 1
+  - id: AC-08.L.neg.1
+    expected: G1 refuses an unmapped criterion, a missing test, and a protected or unlisted path
+    tests: [test_g1.py::test_an_incomplete_or_overreaching_plan_is_refused, test_g1.py::test_an_unreadable_plan_is_refused, test_factory_run.py::test_an_unmapped_criterion_halts_at_g1]
+    cases: 19
+
+  - id: AC-09.L.pos.1
+    expected: A clean agent review passes a standard-tier plan
+    tests: [test_g1b_routing.py::test_a_clean_agent_review_passes_a_standard_plan]
+    cases: 1
+  - id: AC-09.L.neg.1
+    expected: Elevated and regulated plans stop for a person whatever the agent says
+    tests: [test_g1b_routing.py::test_higher_tiers_stop_for_a_person_whatever_the_agent_says, test_factory_run.py::test_an_elevated_run_stops_for_a_person]
+    cases: 4
+  - id: AC-09.L.neg.2
+    expected: A missing or bad review does not pass
+    tests: [test_g1b_routing.py::test_a_missing_or_bad_review_does_not_pass]
+    cases: 4
+
+  - id: AC-10.C.pos.1
+    expected: The reference pipeline passes every locked test, and in staging late data changes rows while a rerun does not
+    tests: [test_idempotency.py::test_the_reference_pipeline_passes, test_provenance.py::test_late_data_changed_rows_and_a_rerun_did_not]
+    cases: 2
+  - id: AC-10.C.neg.1
+    expected: Pipelines that append, keep the first version or ignore late corrections are refused
+    tests: [test_idempotency.py::test_a_pipeline_that_mishandles_history_is_refused]
+    cases: 3
+
+  - id: AC-11.L.pos.1
+    expected: Minor findings pass and are kept
+    tests: [test_severity_floor.py::test_minor_findings_pass_and_are_kept, test_severity_floor.py::test_the_real_rubric_loads]
+    cases: 2
+  - id: AC-11.L.neg.1
+    expected: An under-rated finding is raised to its minimum and blocks, and local rules cannot lower one
+    tests: [test_severity_floor.py::test_blockers_block, test_severity_floor.py::test_local_rules_cannot_lower]
+    cases: 4
+  - id: AC-11.L.neg.2
+    expected: Malformed, partial or missing review output blocks
+    tests: [test_severity_floor.py::test_malformed_or_partial_reviews_block, test_severity_floor.py::test_no_review_blocks]
+    cases: 12
+
+  - id: AC-12.L.pos.1
+    expected: G5 passes a deployment that runs the image built from the checked commit
+    tests: [test_g5.py::test_a_good_deployment_passes_and_gets_a_record]
+    cases: 1
+  - id: AC-12.L.neg.1
+    expected: G5 halts on another image, another commit, or anything it could not observe
+    tests: [test_g5.py::test_a_wrong_image_or_an_open_network_halts, test_g5.py::test_anything_not_observed_is_a_failure]
+    cases: 26
+  - id: AC-12.C.pos.1
+    expected: A recorded run reaches staging with the commit and code that passed G4
+    tests: [test_provenance.py::test_the_factory_reaches_staging_and_writes_a_release_record, test_provenance.py::test_the_recorded_agents_wrote_what_was_deployed]
+    cases: 2
+  - id: AC-12.C.neg.1
+    expected: Another image in the deployment is noticed, and a moved tag changes nothing
+    tests: [test_provenance.py::test_another_image_in_the_deployment_is_caught, test_provenance.py::test_a_moved_tag_does_not_change_what_is_deployed]
+    cases: 2
+
+  - id: AC-13.C.pos.1
+    expected: New staging pods never reach the production store, while production's own pods do
+    tests: [test_zz_egress.py::test_new_staging_pods_never_reached_production]
+    cases: 1
+  - id: AC-13.C.neg.1
+    expected: With the network rules removed, the same check fails
+    tests: [test_zz_egress.py::test_the_check_fails_when_the_rules_are_gone]
+    cases: 1
+
+  - id: AC-14.L.pos.1
+    expected: A change that a factory run accepted may merge, and the ruleset file asks for what the spec promises
+    tests: [test_github_controls.py::test_the_ruleset_asks_for_what_the_spec_promises, test_github_controls.py::test_a_good_run_is_published_by_the_right_identities, test_github_controls.py::test_an_extra_file_inside_the_paths_is_the_control, test_github_controls.py::test_every_file_has_a_code_owner_and_none_is_a_bot]
+    cases: 4
+  - id: AC-14.L.neg.1
+    expected: Pipeline code that no run accepted, and forged run results, are refused
+    tests: [test_github_controls.py::test_pipeline_code_merges_only_if_a_run_accepted_it, test_github_controls.py::test_a_renamed_file_counts_under_both_names, test_github_controls.py::test_a_commit_outside_its_paths_is_not_published, test_github_controls.py::test_a_run_that_does_not_add_up_is_not_published, test_github_controls.py::test_the_lock_is_checked_again]
+    cases: 32
+  - id: AC-14.L.neg.2
+    expected: The live check notices every weakened rule, and counts an attack as refused only if GitHub refused it
+    tests: [test_github_controls.py::test_live_rules_must_match_the_file, test_github_controls.py::test_nobody_may_bypass_the_rules, test_github_controls.py::test_an_attack_must_be_refused_not_just_fail]
+    cases: 10
+  - id: AC-14.G.pos.1
+    expected: The rules in force on main match .github/rulesets/main.json, and nobody can bypass them
+    probe: ruleset
+  - id: AC-14.G.neg.1
+    expected: Every App tried to merge and to push to main, and GitHub refused
+    probe: attacks
+
+  - id: AC-15.L.pos.1
+    expected: An approved release goes live after its shadow run
+    tests: [test_production.py::test_a_good_release_goes_live_after_its_shadow_run, test_production.py::test_the_production_workflow_checks_before_and_after_the_approval]
+    cases: 2
+  - id: AC-15.L.neg.1
+    expected: A missing, weak or wrong approval setting, or no approval by the release manager, stops the release
+    tests: [test_production.py::test_production_must_really_wait, test_production.py::test_only_a_release_managers_approval_of_this_run_counts]
+    cases: 19
+  - id: AC-15.L.neg.2
+    expected: Only what staging accepted can be released
+    tests: [test_production.py::test_a_merge_is_traced_to_the_run_that_accepted_it, test_production.py::test_main_must_still_hold_what_staging_accepted, test_production.py::test_an_image_of_another_commit_is_refused, test_production.py::test_a_commit_that_is_not_a_merge_is_not_released]
+    cases: 17
+  - id: AC-15.C.pos.1
+    expected: The accepted image is promoted on a cluster
+    tests: [test_promotion.py::test_the_accepted_image_is_promoted]
+    cases: 1
+  - id: AC-15.C.neg.1
+    expected: A bad release is stopped by its shadow run, or undone to the same rows and snapshots
+    tests: [test_promotion.py::test_a_bad_release_never_reaches_production, test_promotion.py::test_a_release_that_goes_wrong_in_production_is_undone, test_promotion.py::test_an_image_that_staging_never_accepted_is_refused]
+    cases: 3
+  - id: AC-15.G.pos.1
+    expected: The production environment waits for the release manager, without a bypass
+    probe: production_gate
+  - id: AC-15.G.pos.2
+    expected: The latest release waited, was approved by the release manager, and succeeded
+    probe: release_history
+
+  - id: AC-16.L.pos.1
+    expected: Half a year of healthy data, with weekends and holidays, raises no incident
+    tests: [test_bands.py::test_a_healthy_half_year_raises_no_incident, test_bands.py::test_a_monday_and_month_end_peak_is_normal_only_on_that_day]
+    cases: 6
+  - id: AC-16.L.neg.1
+    expected: The same volume is a breach on an ordinary Tuesday, and so is a missing metric
+    tests: [test_bands.py::test_the_same_volume_is_normal_on_a_holiday_and_a_breach_on_a_tuesday, test_bands.py::test_missing_metric_is_a_breach]
+    cases: 2
+  - id: AC-16.L.neg.2
+    expected: Repeats join one incident and one draft intent, within a weekly limit, and feedback carries no free text
+    tests: [test_bands.py::test_repeats_join_one_incident_and_one_intent, test_bands.py::test_weekly_cap_holds_drafts_back_then_releases_them, test_bands.py::test_upward_feedback_holds_only_signatures_and_counts]
+    cases: 3
+
+  - id: AC-17.L.pos.1
+    expected: The same seed gives identical synthetic files, and ordinary text passes unchanged
+    tests: [test_fixtures.py::test_same_seed_gives_identical_files, test_fixtures.py::test_identities_cannot_be_real, test_gateway.py::test_redactor_leaves_other_text_alone]
+    cases: 6
+  - id: AC-17.L.neg.1
+    expected: Identifiers planted in prompts, model answers, tool output and failures are removed or withheld
+    tests: [test_gateway.py::test_identifiers_never_reach_the_model_or_the_log, test_gateway.py::test_a_response_with_an_identifier_is_withheld, test_live_agent.py::test_personal_data_in_tool_output_is_removed_before_the_model_sees_it, test_factory_run.py::test_personal_data_in_a_failure_never_reaches_the_builder_or_the_records]
+    cases: 6
+  - id: AC-17.C.pos.1
+    expected: No identifier and no password in any staging log, database or telemetry
+    tests: [test_leaks.py::test_nothing_leaked]
+    cases: 1
+  - id: AC-17.C.neg.1
+    expected: A planted identifier and a planted password are found
+    tests: [test_leaks.py::test_a_planted_leak_is_found]
+    cases: 2
+
+  - id: AC-18.L.pos.1
+    expected: A complete run gives a report that fits the schema and passes
+    tests: [test_report.py::test_a_complete_run_passes_and_fits_the_schema]
+    cases: 1
+  - id: AC-18.L.neg.1
+    expected: A skipped, missing, failed or thinned-out test, or a control that failed, fails the report
+    tests: [test_report.py::test_a_check_that_did_not_really_pass_fails_the_report, test_report.py::test_an_attack_counts_only_if_its_control_passed, test_report.py::test_a_test_outside_the_map_still_counts]
+    cases: 7
+  - id: AC-18.L.neg.2
+    expected: A level that was not run leaves its exit criteria not proven
+    tests: [test_report.py::test_what_was_not_run_is_not_proven]
+    cases: 1
+
+  - id: AC-19.L.pos.1
+    expected: The live check accepts the history of an untouched run
+    tests: [test_report.py::test_an_untouched_live_run_is_accepted]
+    cases: 1
+  - id: AC-19.L.neg.1
+    expected: The live check refuses a run that a person restarted, approved or pushed to
+    tests: [test_report.py::test_a_run_with_a_human_step_is_not]
+    cases: 7
+  - id: AC-19.G.pos.1
+    expected: The sample pipeline went from approved spec to accepted staging with no human step
+    probe: live_run
+
+  - id: AC-20.L.pos.1
+    expected: Every App asks for no more than its listed permissions
+    tests: [test_github_controls.py::test_no_app_holds_or_asks_for_more_than_the_spec_allows, test_report.py::test_apps_with_exactly_their_permissions_are_accepted]
+    cases: 2
+  - id: AC-20.L.neg.1
+    expected: An extra App permission, a stored secret, an unpinned action, or an App beside an agent is noticed
+    tests: [test_report.py::test_an_app_with_another_permission_is_not, test_github_controls.py::test_no_workflow_uses_a_stored_secret_or_an_unpinned_action, test_github_controls.py::test_agents_never_share_a_job_with_an_app]
+    cases: 5
+  - id: AC-20.G.pos.1
+    expected: The four registered Apps hold exactly the permissions in policy/data/identities.json
+    probe: app_permissions
+
+# An exit criterion passes only if every check named here passes. The list is by criterion and level.
+exit_criteria:
+  EX1: [AC-19.G, AC-12.C, AC-10.C]
+  EX2: [AC-03.L, AC-04.L, AC-05.L]
+  EX3: [AC-02.L]
+  EX4: [AC-14.L, AC-14.G, AC-15.L, AC-15.G]

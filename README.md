@@ -12,6 +12,9 @@ hand. It does not yet run agents or deploy anything. Phase 1 turns it into a blu
 | [Agents and gateway](docs/t6-agents.md) | How an agent is confined, and what its tests prove |
 | [Gates and the fix loop](docs/t7-gates.md) | What each gate checks, and when a run stops for a person |
 | [Staging and G5](docs/t8-staging.md) | How a change is deployed and judged, and what that does not prove |
+| [Production](docs/t10-production.md) | The release manager's approval, the shadow run, promotion and rollback |
+| [GitHub controls](docs/t10-github-controls.md) | The bots, the run workflow, the merge gate, and how to set them up |
+| [VERIFICATION.md](VERIFICATION.md) | For an auditor: every invariant, where it is enforced, how it was attacked, and what is not proven |
 | [AGENTS.md](AGENTS.md) | Rules for any agent working here |
 
 ## Run the checks
@@ -22,9 +25,9 @@ Run as root to include the confinement tests, which are skipped otherwise. The a
 
 ```
 pip install -r requirements-dev.txt
-python -m gates.validate_spec changes/*
-opa test policy
-python -m pytest evals/gates evals/maintain
+./verify.sh
 ```
+
+It writes `verification-report.json`. [VERIFICATION.md](VERIFICATION.md) says what each check proves.
 
 All claims data in this repository is generated. Never add real data.
