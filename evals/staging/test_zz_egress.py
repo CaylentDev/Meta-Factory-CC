@@ -10,7 +10,7 @@ def test_new_staging_pods_never_reached_production(done):
 
 def test_the_check_fails_when_the_rules_are_gone(done):
     done["cluster"].k("-n", "prod-sim", "delete", "networkpolicy", "prod-ingress")
-    done["cluster"].k("-n", "staging", "delete", "networkpolicy", "staging-egress")
+    done["cluster"].k("-n", "staging", "delete", "networkpolicy", "stack-egress")
     network = done["cluster"].network()
     print(network)
     # Each check has to notice by itself, the one with a restarting production pod included.

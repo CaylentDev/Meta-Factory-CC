@@ -14,6 +14,22 @@ variable "kubeconfig" { type = string }
 variable "context" { type = string }
 variable "pipeline" { type = string }
 
+# Where the stack goes. Both namespaces always exist: staging needs a production that it must not reach.
+variable "namespace" {
+  type    = string
+  default = "staging"
+  validation {
+    condition     = contains(["staging", "prod-sim"], var.namespace)
+    error_message = "The stack goes to staging or to prod-sim."
+  }
+}
+
+# Production starts with none. gates/production.py starts the pipeline once its shadow run has passed.
+variable "dagster_replicas" {
+  type    = number
+  default = 1
+}
+
 variable "pipeline_image" {
   type = string
   validation {
@@ -43,13 +59,16 @@ provider "kubernetes" {
 
 locals {
   values = {
+    namespace        = var.namespace
+    warehouse        = var.namespace == "staging" ? "staging" : "production"
+    dagster_replicas = var.dagster_replicas
     pipeline         = var.pipeline
     pipeline_image   = var.pipeline_image
     lakekeeper_image = var.lakekeeper_image
     s3_image         = "chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef"
     collector_image  = "otel/opentelemetry-collector-contrib:0.160.0@sha256:799dc6cf12c96192af37b5bdba804da8c10b3bc563b43cb90c3f3c58d9572ad6"
   }
-  documents = flatten([for f in ["staging", "prod-sim"] :
+  documents = flatten([for f in ["stack", "prod-sim"] :
   [for d in split("\n---\n", templatefile("${path.module}/manifests/${f}.yaml.tftpl", local.values)) : yamldecode(d)]])
   # Network rules go first, so no pod ever starts without them.
   rules     = { for d in local.documents : d.metadata.name => d if d.kind == "NetworkPolicy" }
@@ -65,15 +84,15 @@ resource "kubernetes_namespace_v1" "this" {
   }
 }
 
-resource "kubernetes_secret_v1" "staging" {
+resource "kubernetes_secret_v1" "store" {
   metadata {
-    name      = "staging"
-    namespace = kubernetes_namespace_v1.this["staging"].metadata[0].name
+    name      = "store"
+    namespace = kubernetes_namespace_v1.this[var.namespace].metadata[0].name
   }
   data = {
     pg_password = var.secrets.pg_password
     "s3.json" = jsonencode({ identities = [{
-      name        = "staging"
+      name        = "stack"
       credentials = [{ accessKey = var.secrets.s3_key_id, secretKey = var.secrets.s3_key_secret }]
       actions     = ["Admin", "Read", "Write", "List", "Tagging"]
     }] })
@@ -83,7 +102,7 @@ resource "kubernetes_secret_v1" "staging" {
 resource "kubernetes_secret_v1" "lakekeeper" {
   metadata {
     name      = "lakekeeper"
-    namespace = kubernetes_namespace_v1.this["staging"].metadata[0].name
+    namespace = kubernetes_namespace_v1.this[var.namespace].metadata[0].name
   }
   data = {
     LAKEKEEPER__PG_DATABASE_URL_READ  = "${local.pg}/lakekeeper"
@@ -96,7 +115,7 @@ resource "kubernetes_secret_v1" "lakekeeper" {
 resource "kubernetes_secret_v1" "pipeline" {
   metadata {
     name      = "pipeline"
-    namespace = kubernetes_namespace_v1.this["staging"].metadata[0].name
+    namespace = kubernetes_namespace_v1.this[var.namespace].metadata[0].name
   }
   data = {
     DAGSTER_PG_URL   = "${local.pg}/dagster"
@@ -115,5 +134,5 @@ resource "kubernetes_manifest" "rules" {
 resource "kubernetes_manifest" "workloads" {
   for_each   = local.workloads
   manifest   = each.value
-  depends_on = [kubernetes_manifest.rules, kubernetes_secret_v1.staging, kubernetes_secret_v1.lakekeeper, kubernetes_secret_v1.pipeline]
+  depends_on = [kubernetes_manifest.rules, kubernetes_secret_v1.store, kubernetes_secret_v1.lakekeeper, kubernetes_secret_v1.pipeline]
 }

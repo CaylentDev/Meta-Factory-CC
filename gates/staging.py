@@ -6,7 +6,6 @@
 code runs only inside the cluster, never in this process, which reads its output as data.
 """
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -20,7 +19,7 @@ from pathlib import Path
 
 import jsonschema
 
-from gates import g5, paths, workspace
+from gates import g5, lock, paths, workspace
 from gates.gitio import commit_sha, git
 from gates.redact import redact
 from gates.verdict import Verdict
@@ -38,6 +37,20 @@ while time.time() < end:
         out += "x"
     time.sleep(0.1)
 print("probe=" + out + " " + str(time.time()))"""
+# A new pod can start before the cluster has set up its name lookups and network rules. Waits for both stores, for a limited time.
+REACH = """import os, socket, sys, time, urllib.parse
+end, last = time.time() + float(sys.argv[1]), ""
+for name in (os.environ["S3_HOST"], urllib.parse.urlsplit(os.environ["LAKE_CATALOG"]).netloc):
+    host, port = name.split(":")
+    while True:
+        try:
+            socket.create_connection((host, int(port)), 2).close(); break
+        except OSError as exc:
+            last = f"{name}: {exc}"
+        if time.time() > end:
+            sys.exit(f"no connection to {last}")
+        time.sleep(0.5)
+print(f"stores answer; last failure: {last or 'none'}")"""
 
 
 class StagingFailed(RuntimeError):
@@ -59,8 +72,11 @@ def sh(*args, timeout: int = 300, stdin: str | None = None, env: dict | None = N
 
 
 class Staging:
-    def __init__(self, state, name: str = "factory-staging", keep: bool = False):
-        self.state, self.name, self.keep = Path(state).resolve() / "staging", name, keep
+    namespace, replicas = "staging", 1
+
+    def __init__(self, state, name: str = "factory-staging", keep: bool = False, save: bool = False):
+        """``keep`` leaves the cluster running. ``save`` keeps an accepted change's images, for gates/production.py."""
+        self.state, self.name, self.keep, self.save = Path(state).resolve() / self.namespace, name, keep, save
         self.kubeconfig, self.context, self.count = self.state / "kubeconfig", f"kind-{name}", 0
         self.secrets = {k: secrets.token_hex(20) for k in ("pg_password", "s3_key_id", "s3_key_secret", "hash_key")}
 
@@ -68,14 +84,15 @@ class Staging:
 
     def accept(self, run) -> Verdict:
         """The G5 step of a factory run."""
-        lock_digest = hashlib.sha256(json.dumps(run.lock, sort_keys=True).encode()).hexdigest()
-        return self.judge(run.repo, run.head, run.change, run.spec, lock_digest)
+        return self.judge(run.repo, run.head, run.change, run.spec, g5.lock_digest(run.lock))
 
-    def judge(self, repo, head: str, change: str, spec: dict, lock_digest: str) -> Verdict:
+    def judge(self, repo, head: str, change: str, spec: dict, lock_sha256: str) -> Verdict:
         self.down()
         self.state.mkdir(parents=True)
         try:
             seen = self.observe(repo, head, change, spec)
+            if self.save:
+                sh("docker", "cp", f"{self.name}-registry:/var/lib/registry", self.state / "registry", timeout=900)
         except StagingFailed as exc:
             return Verdict("G5", [str(exc)], fixable=exc.fixable)
         finally:
@@ -84,9 +101,11 @@ class Staging:
         (self.state / "observations.json").write_text(json.dumps(seen, indent=2) + "\n")
         verdict = g5.judge(spec, change, head, seen)
         if verdict.passed:
-            record = g5.release(change, spec, head, lock_digest, seen, verdict)
+            record = g5.release(change, spec, head, lock_sha256, seen, verdict)
             jsonschema.validate(record, json.loads((paths.ROOT / "schemas/release.schema.json").read_text()))
             (self.state / "release.json").write_text(json.dumps(record, indent=2) + "\n")
+        else:
+            shutil.rmtree(self.state / "registry", ignore_errors=True)
         return verdict
 
     # Cluster ----------------------------------------------------------------------------------------------------
@@ -103,8 +122,10 @@ class Staging:
         if files:
             shutil.rmtree(self.state, ignore_errors=True)
 
-    def up(self):
-        sh("docker", "run", "-d", "--name", f"{self.name}-registry", "-p", f"127.0.0.1:{PORT}:5000", REGISTRY)
+    def up(self, registry: Path | None = None):
+        """``registry`` is the folder that ``save`` left. Images are found by digest, so what is pulled is what was pushed."""
+        stored = ["-v", f"{registry.resolve(strict=True)}:/var/lib/registry"] if registry else []
+        sh("docker", "run", "-d", "--name", f"{self.name}-registry", "-p", f"127.0.0.1:{PORT}:5000", *stored, REGISTRY)
         sh("kind", "create", "cluster", "--name", self.name, "--image", NODE, "--kubeconfig", self.kubeconfig, "--wait", "120s", timeout=600)
         sh("docker", "network", "connect", "kind", f"{self.name}-registry")
         node, folder = f"{self.name}-control-plane", f"/etc/containerd/certs.d/localhost:{PORT}"
@@ -132,18 +153,34 @@ class Staging:
     def deploy(self, work: Path, slug: str, images: dict):
         where = work / "infra/staging"
         env = {"TF_IN_AUTOMATION": "1", "TF_VAR_kubeconfig": str(self.kubeconfig), "TF_VAR_context": self.context, "TF_VAR_pipeline": slug,
-               "TF_VAR_pipeline_image": images["pipeline"], "TF_VAR_lakekeeper_image": images["lakekeeper"], "TF_VAR_secrets": json.dumps(self.secrets)}
+               "TF_VAR_pipeline_image": images["pipeline"], "TF_VAR_lakekeeper_image": images["lakekeeper"], "TF_VAR_secrets": json.dumps(self.secrets),
+               "TF_VAR_namespace": self.namespace, "TF_VAR_dagster_replicas": str(self.replicas)}
         sh("tofu", f"-chdir={where}", "init", "-input=false", "-no-color", "-lockfile=readonly", env=env)
         sh("tofu", f"-chdir={where}", "apply", "-auto-approve", "-input=false", "-no-color", env=env, timeout=600)
 
-    def pod(self, namespace: str, command: list[str], timeout: int = 300, wait: bool = True) -> str | tuple[int, str, str]:
-        """Run a command once in the acceptance image. Returns (exit code, log, termination message), or the pod's name if not waiting."""
+    def ready(self):
+        for d in ("postgres", "s3", "lakekeeper", "collector"):
+            self.k("-n", self.namespace, "rollout", "status", f"deploy/{d}", "--timeout=240s", timeout=300)
+
+    def dagster_ready(self):
+        try:
+            self.k("-n", self.namespace, "rollout", "status", "deploy/dagster", "--timeout=180s", timeout=240)
+        except StagingFailed:
+            log = self.k("-n", self.namespace, "logs", "deploy/dagster", "-c", "webserver", "--tail=30", check=False)
+            raise StagingFailed(f"Dagster did not start with this pipeline: {log[-1500:]}", fixable=True) from None
+
+    def pod(self, namespace: str, command: list[str], timeout: int = 300, wait: bool = True, image: str = "", env: dict | None = None, stores: bool = True) -> str | tuple[int, str, str]:
+        """Run a command once, in the acceptance image unless another is named. Returns (exit code, log, termination message), or the pod's name if not waiting.
+
+        Pods beside the stores first wait until they can reach them. ``stores=False`` starts at once, which the network probes need."""
         self.count += 1
         name = f"accept-{self.count}"
-        settings = [{"configMapRef": {"name": "pipeline"}}, {"secretRef": {"name": "pipeline"}}] if namespace == "staging" else []
+        settings = [{"configMapRef": {"name": "pipeline"}}, {"secretRef": {"name": "pipeline"}}] if namespace == self.namespace else []
         spec = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "namespace": namespace}, "spec": {
             "restartPolicy": "Never", "enableServiceLinks": False, "automountServiceAccountToken": False,
-            "containers": [{"name": "main", "image": self.acceptance, "command": command, "envFrom": settings}]}}
+            "initContainers": [{"name": "reach", "image": image or self.acceptance, "command": ["python", "-c", REACH, "60"], "envFrom": settings}] if settings and stores else [],
+            "containers": [{"name": "main", "image": image or self.acceptance, "command": command, "envFrom": settings,
+                            "env": [{"name": k, "value": v} for k, v in (env or {}).items()]}]}}
         self.k("create", "-f", "-", stdin=json.dumps(spec))
         return self.finish(namespace, name, timeout) if wait else name
 
@@ -152,8 +189,11 @@ class Staging:
         while time.time() < end:
             status = json.loads(self.k("-n", namespace, "get", "pod", name, "-o", "json"))["status"]
             if status.get("phase") in ("Succeeded", "Failed"):
+                for c in status.get("initContainerStatuses", []):
+                    if (c["state"].get("terminated") or {}).get("exitCode") != 0:
+                        raise StagingFailed(f"pod {name} could not reach the stores: {self.k('-n', namespace, 'logs', name, '-c', 'reach', check=False)[-500:]}")
                 ended = status["containerStatuses"][0]["state"]["terminated"]
-                return ended["exitCode"], self.k("-n", namespace, "logs", name), ended.get("message", "")
+                return ended["exitCode"], self.k("-n", namespace, "logs", name, "-c", "main"), ended.get("message", "")
             time.sleep(0.5)
         raise StagingFailed(f"pod {name} did not finish in {timeout} seconds")
 
@@ -165,16 +205,11 @@ class Staging:
         images = {target: self.build(work, target, head, slug) for target in ("lakekeeper", "pipeline", "acceptance")}
         self.acceptance = images["acceptance"]
         name, digest = images["pipeline"].split("@")
-        seen = {"image": name, "digest": digest, "revision": self.revision(images["pipeline"])}
+        seen = {"image": name, "digest": digest, "support": {t: images[t].split("@")[1] for t in ("lakekeeper", "acceptance")}, "revision": self.revision(images["pipeline"])}
         self.deploy(work, slug, images)
-        for d in ("postgres", "s3", "lakekeeper", "collector"):
-            self.k("-n", "staging", "rollout", "status", f"deploy/{d}", "--timeout=240s", timeout=300)
+        self.ready()
         self.k("-n", "prod-sim", "rollout", "status", "deploy/prod-store", "--timeout=120s")
-        try:
-            self.k("-n", "staging", "rollout", "status", "deploy/dagster", "--timeout=180s", timeout=240)
-        except StagingFailed:
-            log = self.k("-n", "staging", "logs", "deploy/dagster", "-c", "webserver", "--tail=30", check=False)
-            raise StagingFailed(f"Dagster did not start with this pipeline: {log[-1500:]}", fixable=True) from None
+        self.dagster_ready()
         code, log, _ = self.pod("staging", ["python", "accept.py", "bootstrap"])
         if code:
             raise StagingFailed(f"the catalog could not be set up: {log[-1500:]}")
@@ -199,9 +234,12 @@ class Staging:
         return (json.loads(sh("docker", "image", "inspect", image))[0]["Config"]["Labels"] or {}).get("org.opencontainers.image.revision")
 
     def running(self) -> dict:
-        """{container: image ID the node reports} for the deployed pipeline."""
-        pods = json.loads(self.k("-n", "staging", "get", "pods", "-l", "app=dagster", "-o", "json"))["items"]
-        return {c["name"]: c["imageID"] for p in pods for c in p["status"]["containerStatuses"]}
+        """{container: image ID the node reports} for the deployed pipeline. Pods that run different images are all named."""
+        pods = json.loads(self.k("-n", self.namespace, "get", "pods", "-l", "app=dagster", "-o", "json"))["items"]
+        found: dict[str, set[str]] = {}
+        for c in (c for p in pods for c in p["status"].get("containerStatuses", [])):
+            found.setdefault(c["name"], set()).add(c["imageID"])
+        return {name: ids.pop() if len(ids) == 1 else f"[{', '.join(sorted(ids))}]" for name, ids in found.items()}
 
     def network(self) -> dict:
         store = self.k("-n", "prod-sim", "get", "service", "prod-store", "-o", "jsonpath={.spec.clusterIP}")
@@ -212,7 +250,7 @@ class Staging:
             return tries, float(ended)
 
         def probe(namespace: str, seconds: int, wait: bool = True):
-            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait)
+            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait, stores=False)
             return read(result)[0] if wait else result
         out = {"control": probe("prod-sim", 3), "staging": [probe("staging", 6) for _ in range(5)]}
         # Both keep trying while the production store is replaced by a new pod. The control shows when the new pod answers.
@@ -263,8 +301,7 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", action="store_true", help="leave the cluster running")
     args = ap.parse_args(argv)
     head = commit_sha(args.repo, args.rev)
-    from gates import lock
-    digest = hashlib.sha256(json.dumps(lock.record(args.repo, head), sort_keys=True).encode()).hexdigest()
+    digest = g5.lock_digest(lock.record(args.repo, head))
     verdict = Staging(args.state, keep=args.keep).judge(args.repo, head, args.change.rstrip("/"), workspace.read_spec(args.repo, head, args.change), digest)
     print(json.dumps(verdict.as_dict(), indent=2))
     return 0 if verdict.passed else 1

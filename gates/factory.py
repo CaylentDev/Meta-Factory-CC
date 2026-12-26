@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-from gates import apply_patch, g0, g1, lock, review, run_agent, static_checks, testrun
+from gates import apply_patch, g0, g1, lock, review, run_agent, staging, static_checks, testrun
 from gates.gitio import GitError, commit_sha, git
 from gates.redact import redact_json
 from gates.specdoc import SpecError
@@ -185,6 +185,7 @@ def main(argv=None) -> int:
     ap.add_argument("--recording")
     ap.add_argument("--socket")
     ap.add_argument("--hide", action="append", default=[])
+    ap.add_argument("--staging", action="store_true", help="deploy to a throwaway cluster and judge it (G5)")
     args = ap.parse_args(argv)
     if (args.adapter == "claude") != bool(args.socket) or (args.adapter == "replay") != bool(args.recording):
         ap.error("claude needs --socket, replay needs --recording")
@@ -192,7 +193,8 @@ def main(argv=None) -> int:
     def agent(**kw):
         return run_agent.run(args.repo, change=args.change, adapter=args.adapter, recording=args.recording, socket=args.socket,
                              hide=[Path(args.state).resolve(), *args.hide], **kw)
-    outcome = Run(args.repo, args.change, args.base, args.state, agent).execute(json.loads(Path(args.evidence).read_text()))
+    accept = staging.Staging(args.state, save=True).accept if args.staging else None
+    outcome = Run(args.repo, args.change, args.base, args.state, agent, accept).execute(json.loads(Path(args.evidence).read_text()))
     print(json.dumps(outcome, indent=2))
     return 0 if outcome["result"] == "ready" else 1
 
