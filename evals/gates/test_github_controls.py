@@ -366,7 +366,7 @@ def test_agents_never_share_a_job_with_an_app():
 def test_workflows_start_only_from_main_and_begin_with_no_permission():
     run = WORKFLOWS["factory-run"]
     assert run[True] == {"push": {"branches": ["main"], "paths": ["changes/*/spec.md"]}}  # YAML reads the key `on` as true
-    for name in ("factory-run", "propose-spec", "merge-check", "prove-controls"):
+    for name in ("factory-run", "propose-spec", "merge-check", "prove-controls", "verify"):
         assert WORKFLOWS[name]["permissions"] == {} and WORKFLOWS[name]["defaults"]["run"]["shell"] == "bash"
         for job in WORKFLOWS[name]["jobs"].values():
             for step in steps(job):

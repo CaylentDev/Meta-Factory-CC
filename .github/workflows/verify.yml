@@ -1,0 +1,26 @@
+name: Verify everything
+
+# The full audit: every local check, the cluster checks, and the live settings and runs on GitHub. Start it by hand.
+# Uses no model and changes nothing outside its own throwaway clusters. VERIFICATION.md explains the report.
+on: {workflow_dispatch: {}}
+
+permissions: {}
+
+defaults: {run: {shell: bash}}
+
+jobs:
+  verify:
+    name: Full verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: {contents: read, actions: read, statuses: read, pull-requests: read}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/factory-tools
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          sudo --preserve-env=GH_TOKEN,GITHUB_REPOSITORY env "PATH=$PATH" "PYTHON=$(command -v python)" ./verify.sh --cluster --live --out /tmp/verification-report.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: verification-report-full, path: /tmp/verification-report.json, retention-days: 90}

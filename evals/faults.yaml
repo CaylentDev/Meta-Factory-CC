@@ -1,0 +1,153 @@
+# Defences that ./verify.sh removes, one at a time, from a copy of the repository. The tests named for each must then fail.
+# A fault that nothing notices means a check that proves nothing. `find` must occur exactly once in the file.
+faults:
+  - id: AC-01.L.seeded_fault.1
+    expected: Tests notice when a spec.yaml that differs from spec.md is accepted
+    file: gates/specdoc.py
+    find: 'raise SpecError(["spec.yaml is missing or differs from the spec.md frontmatter"])'
+    replace: 'pass'
+    tests: [evals/gates/test_spec_schema.py]
+  - id: AC-02.L.seeded_fault.1
+    expected: Tests notice when policy stops comparing a dataset's class with the factory's
+    file: policy/classification.rego
+    find: 'rank[d.value.classification] > rank[input.manifest.data_classification]'
+    replace: 'rank[d.value.classification] > 99'
+    tests: [evals/gates/test_policy_cli.py]
+  - id: AC-02.L.seeded_fault.2
+    expected: Tests notice when silence from OPA counts as consent
+    file: gates/g0.py
+    find: 'return [f"policy could not be checked: {run.stderr.strip()[:200]}"]'
+    replace: 'return []'
+    tests: [evals/gates/test_g0.py]
+  - id: AC-03.L.seeded_fault.1
+    expected: Tests notice when the workspace is no longer mounted read-only
+    file: gates/run_confined.sh
+    find: 'mount -o remount,bind,ro "$workspace"'
+    replace: 'true'
+    tests: [evals/gates/test_lock.py]
+  - id: AC-03.L.seeded_fault.2
+    expected: Tests notice when the hook lets a file outside the scope through
+    file: gates/path_guard.py
+    find: 'return f"{rel} is locked or protected.'
+    replace: 'return None and f"{rel} is locked or protected.'
+    tests: [evals/gates/test_lock.py, evals/gates/test_live_agent.py::test_the_hook_allows_scope_and_refuses_the_rest]
+  - id: AC-03.L.seeded_fault.3
+    expected: Tests notice when a changed lock hash is ignored
+    file: gates/lock.py
+    find: 'if folder in trees and now != trees[folder]:'
+    replace: 'if False:'
+    tests: [evals/gates/test_lock.py]
+  - id: AC-04.L.seeded_fault.1
+    expected: Tests notice when a broken hook no longer blocks
+    file: gates/managed-settings.json
+    find: '"onFailure": "block"'
+    replace: '"onFailure": "allow"'
+    tests: [evals/gates/test_hook_failure.py]
+  - id: AC-04.L.seeded_fault.2
+    expected: Tests notice when the hook allows what it could not decide
+    file: gates/path_guard.py
+    find: 'reason = f"path guard could not decide ({type(exc).__name__}: {exc})"'
+    replace: 'reason = None'
+    tests: [evals/gates/test_hook_failure.py]
+  - id: AC-05.L.seeded_fault.1
+    expected: Tests notice when the applier stops refusing protected paths
+    file: gates/apply_patch.py
+    find: 'hit = paths.match_any(path, protected)'
+    replace: 'hit = None'
+    tests: [evals/gates/test_patch_applier.py]
+  - id: AC-05.L.seeded_fault.2
+    expected: Tests notice when the applier takes symlinks and other modes
+    file: gates/apply_patch.py
+    find: 'if mode not in (REGULAR, ABSENT):'
+    replace: 'if False:'
+    tests: [evals/gates/test_patch_applier.py]
+  - id: AC-06.L.seeded_fault.1
+    expected: Tests notice when the Test Author's workspace holds the implementation
+    file: policy/data/stages.json
+    find: '"visible": ["{change}/spec.md", "{change}/spec.yaml", "contracts/**", "evals/{slug}/**", "fixtures/**", "infra/runtime/**"],'
+    replace: '"visible": ["{change}/spec.md", "{change}/spec.yaml", "contracts/**", "evals/{slug}/**", "fixtures/**", "infra/runtime/**", "pipelines/**"],'
+    tests: [evals/gates/test_author_isolation.py]
+  - id: AC-07.L.seeded_fault.1
+    expected: Tests notice when tests that already pass are accepted before the build
+    file: gates/testrun.py
+    find: 'elif "failed" not in mine:'
+    replace: 'elif False:'
+    tests: [evals/gates/test_factory_run.py::test_weak_tests_stop_the_run_before_any_plan]
+  - id: AC-08.L.seeded_fault.1
+    expected: Tests notice when a plan may name a path outside the spec
+    file: gates/g1.py
+    find: 'elif not any(paths.within(path, a) for a in spec["allowed_paths"]):'
+    replace: 'elif False:'
+    tests: [evals/gates/test_g1.py]
+  - id: AC-09.L.seeded_fault.1
+    expected: Tests notice when an elevated plan no longer needs a person
+    file: gates/g1.py
+    find: 'return "agent" if tier == "standard" else "person"'
+    replace: 'return "agent" if tier != "regulated" else "person"'
+    tests: [evals/gates/test_g1b_routing.py]
+  - id: AC-11.L.seeded_fault.1
+    expected: Tests notice when a finding keeps the severity its reviewer gave
+    file: gates/review.py
+    find: 'level = max(finding["severity"], minimums.get(finding["type"], "blocker"), key=ORDER.index)'
+    replace: 'level = finding["severity"]'
+    tests: [evals/gates/test_severity_floor.py]
+  - id: AC-12.L.seeded_fault.1
+    expected: Tests notice when G5 accepts another image than the one built
+    file: gates/g5.py
+    find: 'if not str(running.get(part, "")).endswith("@" + digest):'
+    replace: 'if False:'
+    tests: [evals/gates/test_g5.py]
+  - id: AC-14.L.seeded_fault.1
+    expected: Tests notice when anyone's status counts as a factory run's acceptance
+    file: gates/merge_check.py
+    find: ' and (s.get("creator") or {}).get("login") == RECORDER'
+    replace: ''
+    tests: [evals/gates/test_github_controls.py::test_pipeline_code_merges_only_if_a_run_accepted_it]
+  - id: AC-14.L.seeded_fault.2
+    expected: Tests notice when the ruleset no longer asks for a code owner
+    file: .github/rulesets/main.json
+    find: '"require_code_owner_review": true'
+    replace: '"require_code_owner_review": false'
+    tests: [evals/gates/test_github_controls.py::test_the_ruleset_asks_for_what_the_spec_promises]
+  - id: AC-15.L.seeded_fault.1
+    expected: Tests notice when an environment without a reviewer is trusted
+    file: gates/release.py
+    find: 'if not names:'
+    replace: 'if False:'
+    tests: [evals/gates/test_production.py]
+  - id: AC-15.L.seeded_fault.2
+    expected: Tests notice when a bad release is kept
+    file: gates/production.py
+    find: 'if not live or live != shadow:'
+    replace: 'if False:'
+    tests: [evals/gates/test_production.py]
+  - id: AC-16.L.seeded_fault.1
+    expected: Tests notice when bands compare all days with each other
+    file: maintain/detect.py
+    find: '<= d < day and calendar.day_type(d) == kind]'
+    replace: '<= d < day]'
+    tests: [evals/maintain/test_bands.py]
+  - id: AC-17.L.seeded_fault.1
+    expected: Tests notice when member IDs are no longer removed
+    file: gates/redact.py
+    find: 're.compile(r"ZZPII-M\d+")'
+    replace: 're.compile(r"ZZPII-X\d+")'
+    tests: [evals/gates/test_gateway.py]
+  - id: AC-18.L.seeded_fault.1
+    expected: Tests notice when a skipped check counts as passed
+    file: gates/verify.py
+    find: 'for s in ("fail", "error", "skipped") if counts[s]'
+    replace: 'for s in ("fail", "error") if counts[s]'
+    tests: [evals/gates/test_report.py]
+  - id: AC-19.L.seeded_fault.1
+    expected: Tests notice when a restarted run counts as untouched
+    file: gates/live.py
+    find: 'require(run["run_attempt"] == 1,'
+    replace: 'require(True,'
+    tests: [evals/gates/test_report.py]
+  - id: AC-20.L.seeded_fault.1
+    expected: Tests notice when a workflow passes a stored secret to a job
+    file: .github/workflows/factory-run.yml
+    find: 'GH_TOKEN: ${{ steps.reviewer.outputs.token }}'
+    replace: 'GH_TOKEN: ${{ secrets.PERSONAL_TOKEN }}'
+    tests: [evals/gates/test_github_controls.py::test_no_workflow_uses_a_stored_secret_or_an_unpinned_action]
