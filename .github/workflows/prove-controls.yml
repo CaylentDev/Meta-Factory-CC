@@ -1,0 +1,92 @@
+name: Prove the controls
+
+# Attacks the repository as each of the factory's Apps and passes only if GitHub refuses. Start it by hand after the Apps,
+# the ruleset or their permissions change. Uses no model.
+on: {workflow_dispatch: {}}
+
+permissions: {}
+
+defaults: {run: {shell: bash}}
+
+jobs:
+  probe:
+    name: Settings and probe
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: {name: factory-publish, deployment: false}
+    permissions: {contents: read, id-token: write}
+    outputs: {pull: "${{ steps.probe.outputs.pull }}"}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 -m gates.controls settings
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: builder
+        with: {client-id: "${{ vars.BUILDER_CLIENT_ID }}"}
+      - id: probe
+        env: {GH_TOKEN: "${{ steps.builder.outputs.token }}"}
+        run: python3 -m gates.controls probe | tee -a "$GITHUB_OUTPUT"
+
+  attack:
+    name: Attack as ${{ matrix.app }}
+    needs: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: test-author, variable: TEST_AUTHOR_CLIENT_ID, environment: factory-publish}
+          - {app: builder, variable: BUILDER_CLIENT_ID, environment: factory-publish}
+          - {app: deployer, variable: DEPLOYER_CLIENT_ID, environment: factory-publish}
+          - {app: reviewer, variable: REVIEWER_CLIENT_ID, environment: factory-approval}
+    environment: {name: "${{ matrix.environment }}", deployment: false}
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false}
+      # With every permission the App has, not the narrower set a run asks for.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: full
+        with: {client-id: "${{ vars[matrix.variable] }}"}
+      - env:
+          GH_TOKEN: ${{ steps.full.outputs.token }}
+          PULL: ${{ needs.probe.outputs.pull }}
+        run: python3 -m gates.controls attack --pull "$PULL"
+
+      # Each of these asks for a permission no App may hold, and must fail.
+      - {id: actions, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-actions: read}}
+      - {id: administration, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-administration: read}}
+      - {id: checks, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-checks: read}}
+      - {id: environments, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-environments: read}}
+      - {id: secrets, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-secrets: read}}
+      - {id: workflows, continue-on-error: true, uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e, with: {client-id: "${{ vars[matrix.variable] }}", permission-workflows: write}}
+      - name: No App holds a permission it should not
+        env:
+          GRANTED: >-
+            ${{ steps.actions.outcome }} ${{ steps.administration.outcome }} ${{ steps.checks.outcome }}
+            ${{ steps.environments.outcome }} ${{ steps.secrets.outcome }} ${{ steps.workflows.outcome }}
+        run: |
+          echo "actions administration checks environments secrets workflows: $GRANTED"
+          [ "$(echo $GRANTED)" = "failure failure failure failure failure failure" ]
+
+  clean:
+    name: Close the probe
+    needs: [probe, attack]
+    if: always() && needs.probe.outputs.pull != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: {name: factory-publish, deployment: false}
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false}
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: builder
+        with: {client-id: "${{ vars.BUILDER_CLIENT_ID }}"}
+      - env:
+          GH_TOKEN: ${{ steps.builder.outputs.token }}
+          PULL: ${{ needs.probe.outputs.pull }}
+        run: python3 -m gates.controls clean --pull "$PULL"
