@@ -1,0 +1,28 @@
+name: T1 spike
+
+on:
+  pull_request:
+    paths: [spikes/t1/**, .github/workflows/t1-spike.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cluster:
+    name: Full stack on one runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - name: Install kind 0.33.0
+        run: |
+          curl -sSfL -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum --check
+          sudo install -m 0755 kind /usr/local/bin/kind && rm kind
+      - run: ./spikes/t1/run.sh /tmp/t1
+      - if: always()
+        run: |
+          { echo "| Check | Result |"; echo "| --- | --- |"; cat /tmp/t1/results.md; } >> "$GITHUB_STEP_SUMMARY"

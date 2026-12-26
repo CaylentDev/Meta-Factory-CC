@@ -1,0 +1,107 @@
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec: {selector: {app: postgres}, ports: [{port: 5432}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      enableServiceLinks: false  # see README
+      containers:
+        - name: postgres
+          image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          env: [{name: POSTGRES_PASSWORD, value: pg}]
+          readinessProbe: {exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}, periodSeconds: 2}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: s3}
+spec: {selector: {app: s3}, ports: [{port: 8333}]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: s3}
+data:
+  s3.json: '{"identities":[{"name":"staging","credentials":[{"accessKey":"stagingkey","secretKey":"stagingsecret"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: s3}
+spec:
+  selector: {matchLabels: {app: s3}}
+  template:
+    metadata: {labels: {app: s3}}
+    spec:
+      enableServiceLinks: false  # see README
+      containers:
+        - name: s3
+          image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+          args: [server, -s3, -s3.config=/etc/s3/s3.json, -dir=/data]
+          volumeMounts: [{name: config, mountPath: /etc/s3}]
+          readinessProbe: {tcpSocket: {port: 8333}, periodSeconds: 2}
+      volumes: [{name: config, configMap: {name: s3}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: lakekeeper}
+spec: {selector: {app: lakekeeper}, ports: [{port: 8181}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lakekeeper}
+spec:
+  selector: {matchLabels: {app: lakekeeper}}
+  template:
+    metadata: {labels: {app: lakekeeper}}
+    spec:
+      enableServiceLinks: false  # see README
+      initContainers:
+        - name: migrate
+          image: t1-lakekeeper:dev
+          args: [migrate]
+          env: &env
+            - {name: LAKEKEEPER__PG_DATABASE_URL_READ, value: "postgres://postgres:pg@postgres:5432/postgres"}
+            - {name: LAKEKEEPER__PG_DATABASE_URL_WRITE, value: "postgres://postgres:pg@postgres:5432/postgres"}
+            - {name: LAKEKEEPER__PG_ENCRYPTION_KEY, value: spike-only}
+            - {name: LAKEKEEPER__BASE_URI, value: "http://lakekeeper:8181"}
+      containers:
+        - name: lakekeeper
+          image: t1-lakekeeper:dev
+          args: [serve]
+          env: *env
+          readinessProbe: {httpGet: {path: /health, port: 8181}, periodSeconds: 2}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dagster}
+spec:
+  selector: {matchLabels: {app: dagster}}
+  template:
+    metadata: {labels: {app: dagster}}
+    spec:
+      enableServiceLinks: false  # see README
+      containers:
+        - name: webserver
+          image: t1-pipeline:dev
+          command: [dagster-webserver, -h, 0.0.0.0, -p, "3000", -f, defs.py]
+          readinessProbe: {httpGet: {path: /server_info, port: 3000}, periodSeconds: 3, timeoutSeconds: 5}
+        - name: daemon
+          image: t1-pipeline:dev
+          command: [dagster-daemon, run, -f, defs.py]
+---
+# Staging pods may talk only to staging pods, and to cluster DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: staging-egress}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {}}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]

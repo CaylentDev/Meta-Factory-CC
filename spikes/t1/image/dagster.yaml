@@ -1,0 +1,2 @@
+telemetry: {enabled: false}
+storage: {postgres: {postgres_url: "postgresql://postgres:pg@postgres:5432/postgres"}}
