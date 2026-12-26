@@ -55,6 +55,6 @@ G5's 26 rules were removed one at a time. Each removal turned a test red.
   them. G5 reads the tables, images, logs and network from outside.
 - **The log search finds known shapes**: the synthetic data's identifiers and this cluster's passwords.
 - **Production is a stand-in** in the same cluster. A real one needs the same rules on its own side.
-- **Nothing survives the run.** Snapshots are recorded, but rolling back to one belongs to promotion (T10).
+- **Nothing survives the run.** The images of an accepted change are kept for [production](t10-production.md).
 - One cluster size and about 1,200 claims were tested. Larger data was not.
 - A pass through G5 takes most of a run's time, so three returns from G5 could take about an hour.

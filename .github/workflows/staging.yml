@@ -1,9 +1,9 @@
 name: Staging
 
-# Proves the runtime, the deploy and G5 with the reference pipeline and recorded agents. No model is called.
+# Proves the runtime, the deploy, G5, promotion and rollback with the reference pipeline and recorded agents. No model is called.
 on:
   pull_request:
-    paths: [infra/**, fixtures/**, gates/**, policy/**, schemas/**, evals/pipeline/**, evals/reference/**, evals/staging/**, .github/workflows/staging.yml, .github/actions/**]
+    paths: [infra/**, fixtures/**, gates/**, policy/**, schemas/**, evals/pipeline/**, evals/reference/**, evals/staging/**, evals/production/**, .github/workflows/staging.yml, .github/actions/**]
   workflow_dispatch:
 
 permissions:
@@ -13,13 +13,14 @@ jobs:
   staging:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
         include:
           - {name: Recorded run to staging, tests: evals/staging}
           - {name: Reruns and late data, tests: evals/pipeline}
+          - {name: Promotion and rollback, tests: evals/production}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:

@@ -30,7 +30,7 @@ def good():
     data = lambda items: [{"namespace": "lake", "name": i["name"]} for i in items]
     marts = lambda digest: {"marts.claims_enriched": table(digest, ["claim_id", "member_key"]), "marts.claims_quarantine": table("q", ["row_key"])}
     return {
-        "image": "localhost:5001/pipeline", "digest": DIGEST, "revision": HEAD,
+        "image": "localhost:5001/pipeline", "digest": DIGEST, "revision": HEAD, "support": {"lakekeeper": DIGEST, "acceptance": DIGEST},
         "images": {c: f"localhost:5001/pipeline@{DIGEST}" for c in ("webserver", "daemon")},
         "network": {"control": "R" * 10, "staging": ["x" * 10] * 5, "restart": "x" * 80, "restart_control": "RRRxxxx" + "R" * 40, "restart_covered": True},
         "runs": runs, "delivered": delivered, "error": None, "expected": {**DAYS, "marker": "ZZPII"},
@@ -171,6 +171,16 @@ def test_a_refused_change_leaves_observations_and_no_record(tmp_path):
     seen["revision"] = "d" * 40
     assert not decide(Cluster(tmp_path, seen)).passed
     assert [f.name for f in (tmp_path / "staging").iterdir()] == ["observations.json"]
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_images_are_kept_only_for_an_accepted_change(tmp_path, monkeypatch, ok):
+    monkeypatch.setattr(staging, "sh", lambda *a, **k: a[-1].mkdir())
+    seen = good()
+    seen["revision"] = HEAD if ok else "d" * 40
+    cluster = Cluster(tmp_path, seen)
+    cluster.save = True
+    assert decide(cluster).passed is ok and (tmp_path / "staging/registry").exists() is ok
 
 
 @pytest.mark.parametrize("fixable", [True, False])

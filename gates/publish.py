@@ -89,7 +89,7 @@ def open_pull(api, state, change: str, branch: str, url: str) -> int:
 
 Image `{record['digest']}`. [The run]({url}) has the gate results and the release record.
 
-Merging needs a code owner's approval. Merging does not deploy to production.
+Merging needs a code owner's approval. Merging starts the production workflow, which then waits for the release manager.
 """
     return api.call("POST", "pulls", {"title": f"Build {record['spec_id']}", "head": branch, "base": "main", "body": body})["number"]
 

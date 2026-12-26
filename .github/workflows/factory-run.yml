@@ -110,9 +110,13 @@ jobs:
             sudo git -c safe.directory="$PWD" bundle create out/result.bundle "$GITHUB_SHA..refs/factory/result"
           fi
           sudo chown -R "$USER" out
+          # The images, for production.yml. There only if staging accepted the change.
+          if sudo test -d /var/tmp/run/staging/registry; then sudo tar -cf /tmp/registry.tar -C /var/tmp/run/staging registry && sudo chown "$USER" /tmp/registry.tar; fi
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: result, path: out, retention-days: 90}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: images, path: /tmp/registry.tar, if-no-files-found: ignore, retention-days: 30}
 
   publish:
     name: Publish

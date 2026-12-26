@@ -55,7 +55,8 @@ They are not secrets.
 ### 4. Turn on the ruleset (H4), last
 
 Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
-[`.github/rulesets/main.json`](../.github/rulesets/main.json). Then start
+[`.github/rulesets/main.json`](../.github/rulesets/main.json). Set up the
+[production approval](t10-production.md#set-up-the-approval-part-of-h4) too. Then start
 [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml).
 
 ### 5. Connect the model (H5), for the live run
