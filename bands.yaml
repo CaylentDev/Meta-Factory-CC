@@ -1,0 +1,41 @@
+# Control bands for the claims enrichment pipeline. A date is compared only with past dates of the same business-day
+# type (fixtures/business_calendar.yaml). Tiers are distances from the usual value, in robust standard deviations.
+schema_version: "1.0"
+tiers:
+  log: 2.5            # record only
+  investigate: 4.0    # incident record and a draft intent.md for a person
+  act: 6.0            # the same, and the pre-approved route below is proposed
+min_samples: {normal: 10, monday: 6, month_end: 4, weekend: 8, holiday: 4}
+history_days: 400
+max_new_intents_per_week: 3
+metrics:
+  rows_loaded:
+    unit: rows
+    min_spread: 2           # smallest spread assumed, so a very steady metric does not alarm on noise
+    direction: both
+    limits: {min: 1}        # always enforced, even while a band is still learning
+    route: rerun_partition
+  provider_match_rate:
+    unit: ratio
+    min_spread: 0.002
+    direction: low
+    limits: {min: 0.98}
+    route: none
+  quarantine_rate:
+    unit: ratio
+    min_spread: 0.003
+    direction: high
+    limits: {max: 0.15}
+    route: none
+  run_minutes:
+    unit: minutes
+    min_spread: 0.5
+    direction: high
+    limits: {max: 15}
+    route: none
+  freshness_minutes:
+    unit: minutes
+    min_spread: 2
+    direction: high
+    limits: {max: 60}
+    route: rerun_partition
