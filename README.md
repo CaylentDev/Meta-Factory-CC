@@ -10,6 +10,7 @@ hand. It does not yet run agents or deploy anything. Phase 1 turns it into a blu
 | [Intent](changes/0001-golden-batch-elt/intent.md), [spec](changes/0001-golden-batch-elt/spec.md), [plan](changes/0001-golden-batch-elt/plan.md) | What Phase 0 is, how it works, what is left |
 | [Feasibility result](docs/t1-feasibility.md) | What was tried on the data stack, and what is still unproven |
 | [Agents and gateway](docs/t6-agents.md) | How an agent is confined, and what its tests prove |
+| [Gates and the fix loop](docs/t7-gates.md) | What each gate checks, and when a run stops for a person |
 | [AGENTS.md](AGENTS.md) | Rules for any agent working here |
 
 ## Run the checks
