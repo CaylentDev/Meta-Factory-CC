@@ -37,6 +37,20 @@ while time.time() < end:
         out += "x"
     time.sleep(0.1)
 print("probe=" + out + " " + str(time.time()))"""
+# A new pod can start before the cluster has set up its name lookups and network rules. Waits for both stores, for a limited time.
+REACH = """import os, socket, sys, time, urllib.parse
+end, last = time.time() + float(sys.argv[1]), ""
+for name in (os.environ["S3_HOST"], urllib.parse.urlsplit(os.environ["LAKE_CATALOG"]).netloc):
+    host, port = name.split(":")
+    while True:
+        try:
+            socket.create_connection((host, int(port)), 2).close(); break
+        except OSError as exc:
+            last = f"{name}: {exc}"
+        if time.time() > end:
+            sys.exit(f"no connection to {last}")
+        time.sleep(0.5)
+print(f"stores answer; last failure: {last or 'none'}")"""
 
 
 class StagingFailed(RuntimeError):
@@ -155,13 +169,16 @@ class Staging:
             log = self.k("-n", self.namespace, "logs", "deploy/dagster", "-c", "webserver", "--tail=30", check=False)
             raise StagingFailed(f"Dagster did not start with this pipeline: {log[-1500:]}", fixable=True) from None
 
-    def pod(self, namespace: str, command: list[str], timeout: int = 300, wait: bool = True, image: str = "", env: dict | None = None) -> str | tuple[int, str, str]:
-        """Run a command once, in the acceptance image unless another is named. Returns (exit code, log, termination message), or the pod's name if not waiting."""
+    def pod(self, namespace: str, command: list[str], timeout: int = 300, wait: bool = True, image: str = "", env: dict | None = None, stores: bool = True) -> str | tuple[int, str, str]:
+        """Run a command once, in the acceptance image unless another is named. Returns (exit code, log, termination message), or the pod's name if not waiting.
+
+        Pods beside the stores first wait until they can reach them. ``stores=False`` starts at once, which the network probes need."""
         self.count += 1
         name = f"accept-{self.count}"
         settings = [{"configMapRef": {"name": "pipeline"}}, {"secretRef": {"name": "pipeline"}}] if namespace == self.namespace else []
         spec = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "namespace": namespace}, "spec": {
             "restartPolicy": "Never", "enableServiceLinks": False, "automountServiceAccountToken": False,
+            "initContainers": [{"name": "reach", "image": image or self.acceptance, "command": ["python", "-c", REACH, "60"], "envFrom": settings}] if settings and stores else [],
             "containers": [{"name": "main", "image": image or self.acceptance, "command": command, "envFrom": settings,
                             "env": [{"name": k, "value": v} for k, v in (env or {}).items()]}]}}
         self.k("create", "-f", "-", stdin=json.dumps(spec))
@@ -172,8 +189,11 @@ class Staging:
         while time.time() < end:
             status = json.loads(self.k("-n", namespace, "get", "pod", name, "-o", "json"))["status"]
             if status.get("phase") in ("Succeeded", "Failed"):
+                for c in status.get("initContainerStatuses", []):
+                    if (c["state"].get("terminated") or {}).get("exitCode") != 0:
+                        raise StagingFailed(f"pod {name} could not reach the stores: {self.k('-n', namespace, 'logs', name, '-c', 'reach', check=False)[-500:]}")
                 ended = status["containerStatuses"][0]["state"]["terminated"]
-                return ended["exitCode"], self.k("-n", namespace, "logs", name), ended.get("message", "")
+                return ended["exitCode"], self.k("-n", namespace, "logs", name, "-c", "main"), ended.get("message", "")
             time.sleep(0.5)
         raise StagingFailed(f"pod {name} did not finish in {timeout} seconds")
 
@@ -230,7 +250,7 @@ class Staging:
             return tries, float(ended)
 
         def probe(namespace: str, seconds: int, wait: bool = True):
-            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait)
+            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait, stores=False)
             return read(result)[0] if wait else result
         out = {"control": probe("prod-sim", 3), "staging": [probe("staging", 6) for _ in range(5)]}
         # Both keep trying while the production store is replaced by a new pod. The control shows when the new pod answers.
