@@ -44,7 +44,8 @@ def scope(repo, base: str, mode: str, change: str) -> tuple[list[str], list[str]
     if mode == "plan":
         return [f"{change}/plan.md"], []
     if mode == "tests":
-        return ["evals/**", "contracts/**"], []
+        # Only this pipeline's tests: evals/ also holds the tests of the factory itself.
+        return [f"evals/{paths.slug(change)}/**", "contracts/**"], []
     spec = load_yaml(frontmatter(git(repo, "show", f"{base}:{change}/spec.md").decode()))
     return spec["allowed_paths"], paths.baseline() + spec["protected_paths"]
 
@@ -131,7 +132,7 @@ def main(argv=None) -> int:
     except (Rejected, SpecError) as exc:
         for line in exc.problems:
             print(f"rejected: {line}", file=sys.stderr)
-    except (GitError, OSError, KeyError) as exc:
+    except (GitError, OSError, KeyError, ValueError) as exc:
         print(f"rejected: {exc}", file=sys.stderr)
     return 1
 
