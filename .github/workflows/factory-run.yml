@@ -1,0 +1,177 @@
+name: Factory run
+
+# Starts when a pull request that marks a pipeline's spec "approved" is merged. Ends with a pull request that staging
+# accepted, or with an issue that says why it stopped. Nothing here merges anything or touches production.
+#
+# Three jobs, so that no identity is ever on the same machine as an agent:
+#   approval   reads who approved the spec          reviewer App, read-only
+#   build      agents, gates and staging            no GitHub identity, one short-lived model credential
+#   publish    checks the result and publishes it   test-author, builder and deployer Apps
+# Each App's trust policy names this file, the main branch and one job's environment, so no other job can use it.
+on:
+  push:
+    branches: [main]
+    paths: [changes/*/spec.md]
+
+permissions: {}
+
+defaults: {run: {shell: bash}}
+
+concurrency: {group: factory-run, cancel-in-progress: false}
+
+jobs:
+  approval:
+    name: Approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: {name: factory-approval, deployment: false}
+    permissions: {contents: read, id-token: write}
+    outputs:
+      change: ${{ steps.start.outputs.change }}
+      pull: ${{ steps.start.outputs.pull }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: reviewer
+        with:
+          client-id: ${{ vars.REVIEWER_CLIENT_ID }}
+          permission-contents: read
+          permission-pull-requests: read
+      - id: start
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python -m gates.start --before "$BEFORE" --after "$GITHUB_SHA" --out evidence.json | tee -a "$GITHUB_OUTPUT"
+      - if: steps.start.outputs.change != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: evidence, path: evidence.json, if-no-files-found: error}
+
+  build:
+    name: Build and staging
+    needs: approval
+    if: needs.approval.outputs.change != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    environment: {name: factory-build, deployment: false}
+    permissions: {contents: read, id-token: write}
+    env:
+      CHANGE: ${{ needs.approval.outputs.change }}
+      PULL: ${{ needs.approval.outputs.pull }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: ./.github/actions/factory-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: evidence, path: /tmp/evidence}
+      - name: Fetch the commit that was approved
+        run: git fetch --quiet origin "refs/pull/$PULL/head"
+      - name: Start the model gateway
+        env:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+        run: |
+          sudo install -d -o factory-gateway -m 0700 /var/lib/factory
+          sudo install -d -o factory-gateway -m 0755 /run/factory
+          # A copy, because the gateway's user cannot read the runner's home folder.
+          sudo install -d /opt/gateway && sudo cp -r gates policy /opt/gateway/ && sudo chmod -R a+rX /opt/gateway
+          python="$(command -v python)"
+          cap=$("$python" -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["limits"]["model_budget_usd"])' "$CHANGE/spec.yaml")
+          ids=ACTIONS_ID_TOKEN_REQUEST_URL,ACTIONS_ID_TOKEN_REQUEST_TOKEN,ANTHROPIC_FEDERATION_RULE_ID,ANTHROPIC_ORGANIZATION_ID,ANTHROPIC_SERVICE_ACCOUNT_ID,ANTHROPIC_WORKSPACE_ID
+          sudo -u factory-gateway --preserve-env="$ids" env -C /opt/gateway "$python" -m gates.model_token --out /var/lib/factory/credential > /tmp/token.log 2>&1 &
+          for _ in $(seq 60); do grep -q ready /tmp/token.log && break; sleep 1; done
+          grep -q ready /tmp/token.log || { cat /tmp/token.log; exit 1; }
+          sudo -u factory-gateway env -C /opt/gateway "$python" -m gates.gateway --socket /run/factory/gateway.sock --credential /var/lib/factory/credential \
+            --ledger /var/lib/factory/ledger.json --log /var/lib/factory/gateway.jsonl --cap-usd "$cap" > /tmp/gateway.log 2>&1 &
+          for _ in $(seq 30); do grep -q ready /tmp/gateway.log && break; sleep 1; done
+          grep -q ready /tmp/gateway.log || { cat /tmp/gateway.log; exit 1; }
+      - name: Run the factory
+        run: |
+          set -o pipefail
+          # As root, so that the gates can confine agents as another user. sudo drops this step's own environment.
+          sudo env "PATH=$PATH" "$(command -v python)" -m gates.factory --change "$CHANGE" --base "$GITHUB_SHA" --evidence /tmp/evidence/evidence.json \
+            --state /var/tmp/run --adapter claude --socket /run/factory/gateway.sock --hide /var/lib/factory --staging 2>&1 | python -m gates.redact || echo "the run did not end ready"
+      - name: Collect the result
+        if: always()
+        run: |
+          mkdir -p out/staging
+          for f in run.json lock.json halt.json staging/release.json staging/observations.json; do
+            if sudo test -f "/var/tmp/run/$f"; then sudo cat "/var/tmp/run/$f" > "out/$f"; fi
+          done
+          sudo cat /var/lib/factory/gateway.jsonl > out/gateway.jsonl || true
+          head=$(jq -r '.commit // empty' out/staging/release.json || true)
+          if [ -n "$head" ]; then
+            sudo git -c safe.directory="$PWD" update-ref refs/factory/result "$head"
+            sudo git -c safe.directory="$PWD" bundle create out/result.bundle "$GITHUB_SHA..refs/factory/result"
+          fi
+          sudo chown -R "$USER" out
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: result, path: out, retention-days: 90}
+
+  publish:
+    name: Publish
+    needs: [approval, build]
+    if: always() && needs.approval.outputs.change != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: {name: factory-publish, deployment: false}
+    permissions: {contents: read, id-token: write, statuses: write, issues: write}
+    env:
+      CHANGE: ${{ needs.approval.outputs.change }}
+      URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      BRANCH: factory/run-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with: {name: result, path: /tmp/result}
+      - name: Check every commit again
+        id: verify
+        continue-on-error: true
+        run: |
+          git -c transfer.fsckObjects=true fetch --quiet /tmp/result/result.bundle refs/factory/result:refs/factory/result
+          python -m gates.publish verify --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA"
+      - name: Tell a person that the run stopped
+        if: steps.verify.outcome != 'success'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          python -m gates.publish halt --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --url "$URL"
+          exit 1
+
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: author
+        with: {client-id: "${{ vars.TEST_AUTHOR_CLIENT_ID }}", permission-contents: write}
+      - name: Test Author pushes the tests and contracts
+        env: {GH_TOKEN: "${{ steps.author.outputs.token }}"}
+        run: python -m gates.publish push --as test-author --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --branch "$BRANCH"
+
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: builder
+        with: {client-id: "${{ vars.BUILDER_CLIENT_ID }}", permission-contents: write, permission-pull-requests: write}
+      - name: Builder pushes the plan and the pipeline
+        env: {GH_TOKEN: "${{ steps.builder.outputs.token }}"}
+        run: python -m gates.publish push --as builder --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --branch "$BRANCH"
+
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: deployer
+        with: {client-id: "${{ vars.DEPLOYER_CLIENT_ID }}", permission-contents: read, permission-deployments: write}
+      - name: Deployer records the staging deployment
+        env: {GH_TOKEN: "${{ steps.deployer.outputs.token }}"}
+        run: python -m gates.publish deploy --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --url "$URL"
+
+      - name: Mark the commit as accepted
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python -m gates.publish accept --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --url "$URL"
+      - name: Builder opens the pull request
+        env: {GH_TOKEN: "${{ steps.builder.outputs.token }}"}
+        run: python -m gates.publish open --state /tmp/result --change "$CHANGE" --base "$GITHUB_SHA" --branch "$BRANCH" --url "$URL"

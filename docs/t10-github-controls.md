@@ -1,0 +1,86 @@
+# T10, part 1: identities, the run workflow and the merge gate
+
+Nothing here has run on GitHub yet. It needs the setup below, which only the organization's owner can do.
+
+| Workflow | Starts | Does |
+| --- | --- | --- |
+| `propose-spec.yml` | By hand | Opens a pull request, as the builder bot, that marks a draft spec approved. Merging it is G0 |
+| `factory-run.yml` | An approved spec lands on `main` | Runs G0 to G5, then opens a pull request, or an issue saying why it stopped |
+| `merge-check.yml` | Every pull request | Refuses pipeline code unless a factory run accepted that exact commit |
+| `prove-controls.yml` | By hand | Attacks the repository as each App, and passes only if GitHub refuses |
+
+**No key is stored anywhere.** GitHub gives each job a signed identity, which is exchanged for a token that lasts minutes to
+an hour. An App's trust policy names one workflow file, the `main` branch, one event and one job environment, so a pull
+request, another workflow or another job cannot use it.
+
+**Agents and Apps never share a machine.** The build job runs agents and has no GitHub identity. A later job checks every
+commit against its author's paths again, because it does not trust what the build job hands over, and only then pushes.
+
+## Setup, once
+
+**Do steps 1 to 3 now if you like. Do step 4 last**, after the remaining hand-built pull requests of Phase 0 are merged:
+those are opened under your login, and once the ruleset is on, nobody can approve their own pull request.
+
+### 1. Register the four Apps (H3)
+
+Each link fills in the form. Check it, then choose **Create GitHub App**. Do not generate a private key.
+
+- [Test author](https://github.com/organizations/CaylentDev/settings/apps/new?name=caylentdev-factory-test-author&description=Meta-Factory%3A+test-author&url=https%3A%2F%2Fgithub.com%2FCaylentDev%2FMeta-Factory-CC&public=false&webhook_active=false&contents=write&pull_requests=write)
+- [Builder](https://github.com/organizations/CaylentDev/settings/apps/new?name=caylentdev-factory-builder&description=Meta-Factory%3A+builder&url=https%3A%2F%2Fgithub.com%2FCaylentDev%2FMeta-Factory-CC&public=false&webhook_active=false&contents=write&pull_requests=write)
+- [Deployer](https://github.com/organizations/CaylentDev/settings/apps/new?name=caylentdev-factory-deployer&description=Meta-Factory%3A+deployer&url=https%3A%2F%2Fgithub.com%2FCaylentDev%2FMeta-Factory-CC&public=false&webhook_active=false&contents=read&deployments=write)
+- [Reviewer](https://github.com/organizations/CaylentDev/settings/apps/new?name=caylentdev-factory-reviewer&description=Meta-Factory%3A+reviewer&url=https%3A%2F%2Fgithub.com%2FCaylentDev%2FMeta-Factory-CC&public=false&webhook_active=false&contents=read&pull_requests=read)
+
+Then, for each App, choose **Install App** and select only `Meta-Factory-CC`. If GitHub says a name is taken, pick another
+and say so: `policy/data/identities.json` holds the names, and the merge check depends on them.
+
+### 2. Add the trust policies
+
+In each App's settings, open **Workload federation** and choose **New policy**. Keep the issuer. Every policy uses the
+repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, and one additional claim, `environment`.
+
+| App | Workflow file | Event | `environment` |
+| --- | --- | --- | --- |
+| Reviewer | `.github/workflows/factory-run.yml` | `push` | `factory-approval` |
+| Reviewer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-approval` |
+| Test author, Builder, Deployer | `.github/workflows/factory-run.yml` | `push` | `factory-publish` |
+| Test author, Builder, Deployer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-publish` |
+| Builder | `.github/workflows/propose-spec.yml` | `workflow_dispatch` | `factory-publish` |
+
+### 3. Add the client IDs
+
+Under [repository variables](https://github.com/CaylentDev/Meta-Factory-CC/settings/variables/actions), add each App's
+client ID from its settings page: `TEST_AUTHOR_CLIENT_ID`, `BUILDER_CLIENT_ID`, `DEPLOYER_CLIENT_ID`, `REVIEWER_CLIENT_ID`.
+They are not secrets.
+
+### 4. Turn on the ruleset (H4), last
+
+Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
+[`.github/rulesets/main.json`](../.github/rulesets/main.json). Then start
+[Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml).
+
+### 5. Connect the model (H5), for the live run
+
+In the Claude Console, connect a workload of type GitHub Actions in a workspace with a spending limit. The rule's subject
+prefix is `repo:CaylentDev/Meta-Factory-CC:environment:factory-build`, with the claims `ref` = `refs/heads/main` and
+`event_name` = `push`. Add its IDs as repository variables: `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
+`ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_WORKSPACE_ID`. **This is the step that can cost money.**
+
+## Checked
+
+- Tests use a GitHub that lives in memory, and a real local git remote for pushing. They cover forged results from the build
+  machine (files outside an author's paths, extra or side commits, another lock, another change), approvals of an older
+  commit, by the author, by a bot, or later withdrawn, and forged acceptance records.
+- 22 defences were removed one at a time. All but one turned a test red. The last, refusing merge commits in a run's history,
+  now has a test that does.
+- The workflows are checked for stored secrets, unpinned actions, permissions beyond an App's own, and values written into
+  scripts.
+
+## Limits
+
+- **The keyless exchanges, both GitHub's and Anthropic's, have not been tried.** GitHub's is in public preview. The first run
+  of `prove-controls.yml` tests it without a model.
+- **After step 4, a pull request opened under your login cannot be merged**, because you are the only code owner. Later work on
+  the factory itself needs a bot, or a second login, to open it.
+- `factory/accepted` is a commit status. A workflow with `statuses: write` could forge one. Bots cannot change workflows, and a
+  person's pull request that does so needs a code owner's approval.
+- An App can approve a pull request, but the approval does not count, because no App is a code owner. The attack test shows it.
