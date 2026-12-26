@@ -173,6 +173,17 @@ def test_a_refused_change_leaves_observations_and_no_record(tmp_path):
     assert [f.name for f in (tmp_path / "staging").iterdir()] == ["observations.json"]
 
 
+def test_a_second_pod_with_another_image_is_not_hidden(tmp_path):
+    """While one pod replaces another, both are listed, in any order."""
+    def pod(digest):
+        return {"status": {"containerStatuses": [{"name": c, "imageID": f"localhost:5001/pipeline@{digest}"} for c in ("webserver", "daemon")]}}
+    other = "sha256:" + "d" * 64
+    for digests, clean in (([DIGEST], True), ([DIGEST, DIGEST], True), ([other, DIGEST], False), ([DIGEST, other], False)):
+        cluster = staging.Staging(tmp_path)
+        cluster.k = lambda *a, **k: json.dumps({"items": [pod(d) for d in digests] + [{"status": {}}]})
+        assert (g5.provenance(HEAD, {**good(), "images": cluster.running()}) == []) is clean
+
+
 @pytest.mark.parametrize("ok", [True, False])
 def test_images_are_kept_only_for_an_accepted_change(tmp_path, monkeypatch, ok):
     monkeypatch.setattr(staging, "sh", lambda *a, **k: a[-1].mkdir())

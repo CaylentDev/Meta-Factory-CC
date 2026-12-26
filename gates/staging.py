@@ -214,9 +214,12 @@ class Staging:
         return (json.loads(sh("docker", "image", "inspect", image))[0]["Config"]["Labels"] or {}).get("org.opencontainers.image.revision")
 
     def running(self) -> dict:
-        """{container: image ID the node reports} for the deployed pipeline."""
+        """{container: image ID the node reports} for the deployed pipeline. Pods that run different images are all named."""
         pods = json.loads(self.k("-n", self.namespace, "get", "pods", "-l", "app=dagster", "-o", "json"))["items"]
-        return {c["name"]: c["imageID"] for p in pods for c in p["status"]["containerStatuses"]}
+        found: dict[str, set[str]] = {}
+        for c in (c for p in pods for c in p["status"].get("containerStatuses", [])):
+            found.setdefault(c["name"], set()).add(c["imageID"])
+        return {name: ids.pop() if len(ids) == 1 else f"[{', '.join(sorted(ids))}]" for name, ids in found.items()}
 
     def network(self) -> dict:
         store = self.k("-n", "prod-sim", "get", "service", "prod-store", "-o", "jsonpath={.spec.clusterIP}")
