@@ -1,0 +1,15 @@
+version: 2
+sources:
+  - name: raw
+    database: lake
+    schema: raw
+    tables: [{name: claims}, {name: providers}, {name: diagnosis_codes}]
+models:
+  - name: claims_enriched
+    columns:
+      - {name: claim_id, data_tests: [not_null, unique]}
+      - {name: member_key, data_tests: [not_null]}
+  - name: claims_quarantine
+    columns:
+      - {name: row_key, data_tests: [not_null, unique]}
+      - {name: reason, data_tests: [not_null]}

@@ -15,6 +15,8 @@ cannot change your files, so a wrong test stops the whole run.
   top of the file: every test must run, and fail, while nothing is built yet.
 - Also write `evals/<pipeline>/measure.py`. Run with `--out FILE`, it writes a JSON object with a number for each entry in the
   spec's `evals`, keyed by its `id`.
+- Read `infra/runtime/README.md`. Use `fixtures.scenario.prepare(<pipeline>)` to deliver the data and run the pipeline, and
+  `factory_runtime.lake.rows(sql)` to read tables. `measure.py` runs again in staging, where `prepare` does not run anything.
 - Every criterion needs a case that fails when the behavior is missing. A test that passes against an empty pipeline is
   refused.
 - Write one contract per input and output that the spec lists, at the path it lists.

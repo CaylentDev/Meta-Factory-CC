@@ -1,0 +1,18 @@
+schema_version: '1.0'
+dataset: marts.claims_quarantine
+columns:
+- name: row_key
+  type: string
+  nullable: false
+- name: claim_id
+  type: string
+  nullable: true
+- name: service_date
+  type: date
+  nullable: false
+- name: reason
+  type: string
+  nullable: false
+unique:
+- row_key
+partition_by: day(service_date)

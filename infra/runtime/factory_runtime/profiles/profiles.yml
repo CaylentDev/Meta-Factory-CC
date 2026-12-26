@@ -1,0 +1,30 @@
+factory:
+  target: "{{ env_var('FACTORY_TARGET', 'local') }}"
+  outputs:
+    local:
+      type: duckdb
+      path: ":memory:"
+      database: memory
+      attach: [{path: "{{ env_var('FACTORY_DB', 'unset') }}", alias: lake}]
+      plugins: [{module: factory_runtime.dbt_plugin}]
+    staging:
+      type: duckdb
+      path: ":memory:"
+      database: memory
+      extensions: [httpfs, iceberg]
+      secrets:
+        - type: s3
+          name: lake
+          key_id: "{{ env_var('S3_KEY_ID', 'unset') }}"
+          secret: "{{ env_var('S3_KEY_SECRET', 'unset') }}"
+          endpoint: "{{ env_var('S3_HOST', 'unset') }}"
+          url_style: path
+          use_ssl: false
+          region: us-east-1
+      attach:
+        - path: "{{ env_var('LAKE_WAREHOUSE', 'unset') }}"
+          alias: lake
+          type: iceberg
+          options: {endpoint: "{{ env_var('LAKE_CATALOG', 'unset') }}", authorization_type: none, access_delegation_mode: none}
+          capabilities: {native_partitioned_by: true}
+      plugins: [{module: factory_runtime.dbt_plugin}]

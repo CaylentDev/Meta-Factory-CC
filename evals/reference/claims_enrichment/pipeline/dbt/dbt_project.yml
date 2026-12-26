@@ -1,0 +1,6 @@
+name: claims_enrichment
+version: "1.0"
+profile: factory
+model-paths: [models]
+macro-paths: [macros]
+vars: {partition_date: null}

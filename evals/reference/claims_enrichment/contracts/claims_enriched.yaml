@@ -1,0 +1,42 @@
+schema_version: '1.0'
+dataset: marts.claims_enriched
+columns:
+- name: claim_id
+  type: string
+  nullable: false
+- name: member_key
+  type: string
+  nullable: false
+- name: provider_id
+  type: string
+  nullable: true
+- name: provider_specialty
+  type: string
+  nullable: true
+- name: provider_state
+  type: string
+  nullable: true
+- name: diagnosis_code
+  type: string
+  nullable: false
+- name: diagnosis_category
+  type: string
+  nullable: true
+- name: service_date
+  type: date
+  nullable: false
+- name: submitted_date
+  type: date
+  nullable: false
+- name: billed_amount
+  type: decimal(12,2)
+  nullable: false
+- name: claim_age_days
+  type: integer
+  nullable: false
+- name: is_high_cost
+  type: boolean
+  nullable: false
+unique:
+- claim_id
+partition_by: day(service_date)

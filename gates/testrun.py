@@ -37,7 +37,8 @@ def confined(repo, rev: str, change: str, command: list[str], result: str, timeo
         (space / ".out").mkdir()
         subprocess.run(["chown", f"{AGENT_USER}:", str(space / ".out")], check=True)
         env = {"PATH": os.environ["PATH"], "HOME": str(space / ".out"), "TMPDIR": str(space / ".out"), "LANG": "C.UTF-8", "TZ": "UTC",
-               "PYTHONPATH": str(space), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
+               "PYTHONPATH": f"{space}:{space}/infra/runtime", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0",
+               "FACTORY_TARGET": "local", "FACTORY_DB": str(space / ".out/lake.db"), "FACTORY_HASH_KEY": "offline-tests-only-not-a-secret"}
         try:
             run = subprocess.run([str(paths.ROOT / "gates/run_confined.sh"), "--offline", "--hide", str(Path(repo).resolve()), str(space), AGENT_USER,
                                   ".out", "--", *command], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout)
@@ -102,6 +103,18 @@ def green(expected: list[str], results: dict) -> Verdict:
     return verdict
 
 
+def thresholds(spec: dict, values: dict) -> list[str]:
+    """Which of the spec's numbers are missing or out of range."""
+    problems = []
+    for item in spec["evals"]:
+        value = values.get(item["id"])
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            problems.append(f"{item['id']} was not measured")
+        elif not COMPARE[item["op"]](value, item["threshold"]):
+            problems.append(f"{item['id']} is {value}, and must be {item['op']} {item['threshold']}")
+    return problems
+
+
 def measure(repo, rev: str, change: str, spec: dict, timeout: int = 900) -> Verdict:
     """G3: run the locked evals/<pipeline>/measure.py and hold its numbers against the spec's thresholds."""
     verdict = Verdict("G3", fixable=True)
@@ -113,11 +126,6 @@ def measure(repo, rev: str, change: str, spec: dict, timeout: int = 900) -> Verd
     except (RunFailed, ValueError) as exc:
         verdict.problems.append(f"measurement failed: {exc}")
         return verdict
-    for item in spec["evals"]:
-        value = values.get(item["id"])
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            verdict.problems.append(f"{item['id']} was not measured")
-        elif not COMPARE[item["op"]](value, item["threshold"]):
-            verdict.problems.append(f"{item['id']} is {value}, and must be {item['op']} {item['threshold']}")
+    verdict.problems += thresholds(spec, values)
     verdict.details["metrics"] = {i["id"]: values.get(i["id"]) for i in spec["evals"]}
     return verdict

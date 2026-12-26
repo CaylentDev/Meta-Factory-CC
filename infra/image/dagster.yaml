@@ -1,0 +1,6 @@
+telemetry: {enabled: false}
+storage: {postgres: {postgres_url: {env: DAGSTER_PG_URL}}}
+# One run at a time: two runs that commit to the same Iceberg table at once would conflict.
+concurrency: {runs: {max_concurrent_runs: 1}}
+compute_logs: {module: dagster._core.storage.local_compute_log_manager, class: LocalComputeLogManager, config: {base_dir: /tmp/dagster/logs}}
+local_artifact_storage: {module: dagster._core.storage.root, class: LocalArtifactStorage, config: {base_dir: /tmp/dagster}}
