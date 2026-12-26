@@ -42,11 +42,12 @@ def network(seen: dict) -> list[str]:
     probes = seen.get("staging") or []
     if len(probes) < 3 or not all(re.fullmatch("x{5,}", p) for p in probes):
         problems.append(f"new staging pods reached the production store, or were not tested: {probes}")
-    # A production pod that has only just started must refuse staging too.
-    if not re.fullmatch("x{20,}", seen.get("restart", "")) or not seen.get("restarted_during_probe"):
+    # A production pod that has only just started must refuse staging too. The control reached the old pod, lost it, and
+    # reached the new one, all while staging was still trying.
+    if not re.fullmatch("x{20,}", seen.get("restart", "")):
         problems.append(f"staging reached a production pod as it started, or this was not tested: {seen.get('restart')!r}")
-    if not re.search("R{5}$", seen.get("control_after", "")):
-        problems.append("the production store was not reachable from production after its restart")
+    if not re.fullmatch("R+x+R{5,}", seen.get("restart_control", "")) or not seen.get("restart_covered"):
+        problems.append("the production store was not seen to restart while staging was trying, so that test proves nothing")
     return problems
 
 
@@ -134,7 +135,8 @@ def leaks(seen: dict) -> list[str]:
     found = seen.get("leaks")
     if not found:
         return ["the logs were not searched for identifiers"]
-    return [f"{lines} lines in {where} hold an identifier or a secret" for where, lines in found.items() if lines]
+    return [f"{where} could not be searched" if lines is None else f"{lines} lines in {where} hold an identifier or a secret"
+            for where, lines in found.items() if lines != 0]
 
 
 def release(change: str, spec: dict, head: str, lock_digest: str, seen: dict, verdict: Verdict) -> dict:

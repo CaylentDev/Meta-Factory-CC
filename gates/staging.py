@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tarfile
 import time
-from datetime import datetime
 from pathlib import Path
 
 import jsonschema
@@ -29,10 +28,10 @@ from gates.verdict import Verdict
 NODE = "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 REGISTRY = "registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586"
 PORT = 5001
-# Connects by address, so a name lookup that fails can't pass for a blocked connection.
+# Tries for so many seconds. Connects by address, so a name lookup that fails can't pass for a blocked connection.
 PROBE = """import socket, sys, time
-out = ""
-for _ in range(int(sys.argv[2])):
+out, end = "", time.time() + float(sys.argv[2])
+while time.time() < end:
     try:
         socket.create_connection((sys.argv[1], 8333), 0.5).close(); out += "R"
     except OSError:
@@ -212,19 +211,18 @@ class Staging:
             tries, ended = line.removeprefix("probe=").split(" ")
             return tries, float(ended)
 
-        def probe(namespace: str, tries: int) -> str:
-            return read(self.pod(namespace, ["python", "-c", PROBE, store, str(tries)]))[0]
-        out = {"control": probe("prod-sim", 10), "staging": [probe("staging", 10) for _ in range(5)]}
-        # Now keep trying while the production store is replaced by a new pod.
-        name = self.pod("staging", ["python", "-c", PROBE, store, "80"], wait=False)
-        self.k("-n", "staging", "wait", "--for=jsonpath={.status.phase}=Running", f"pod/{name}", "--timeout=60s")
+        def probe(namespace: str, seconds: int, wait: bool = True):
+            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait)
+            return read(result)[0] if wait else result
+        out = {"control": probe("prod-sim", 3), "staging": [probe("staging", 6) for _ in range(5)]}
+        # Both keep trying while the production store is replaced by a new pod. The control shows when the new pod answers.
+        watchers = {"staging": probe("staging", 70, wait=False), "prod-sim": probe("prod-sim", 45, wait=False)}
+        for namespace, name in watchers.items():
+            self.k("-n", namespace, "wait", "--for=jsonpath={.status.phase}=Running", f"pod/{name}", "--timeout=60s")
         self.k("-n", "prod-sim", "rollout", "restart", "deploy/prod-store")
-        out["restart"], ended = read(self.finish("staging", name))
-        self.k("-n", "prod-sim", "rollout", "status", "deploy/prod-store", "--timeout=120s")
-        new = json.loads(self.k("-n", "prod-sim", "get", "pods", "-l", "app=prod-store", "-o", "json"))["items"]
-        started = [s["state"]["running"]["startedAt"] for p in new for s in p["status"]["containerStatuses"] if "running" in s["state"]]
-        out["restarted_during_probe"] = bool(started) and all(datetime.fromisoformat(t).timestamp() + 5 < ended for t in started)
-        out["control_after"] = probe("prod-sim", 10)
+        out["restart_control"], control_ended = read(self.finish("prod-sim", watchers["prod-sim"]))
+        out["restart"], ended = read(self.finish("staging", watchers["staging"]))
+        out["restart_covered"] = 0 < control_ended < ended
         return out
 
     def telemetry(self) -> dict:
@@ -242,8 +240,10 @@ class Staging:
             texts[f"run logs in {c}"] = self.k("-n", "staging", "exec", "deploy/dagster", "-c", c, "--", "sh", "-c", "find /tmp/dagster -type f -exec cat {} + 2>/dev/null || true")
         texts["Dagster's database"] = self.k("-n", "staging", "exec", "deploy/postgres", "--", "pg_dump", "-U", "postgres", "dagster")
         texts["telemetry"] = "\n".join(json.dumps(x) for x in seen["lineage"] + seen["spans"])
-        needles = [seen["expected"]["marker"], *self.secrets.values()] if seen.get("expected") else list(self.secrets.values())
-        return {where: sum(any(n in line for n in needles) or redact(line)[1] > 0 for line in text.splitlines()) for where, text in texts.items()}
+        needles = [seen["expected"]["marker"], *self.secrets.values()]
+        found = {where: sum(any(n in line for n in needles) or redact(line)[1] > 0 for line in text.splitlines()) for where, text in texts.items()}
+        # An empty log here means it was not read, not that it is clean.
+        return {**found, **{where: None for where in ("run logs in daemon", "Dagster's database", "telemetry") if not texts[where].strip()}}
 
 
 def parse(text: str) -> dict:

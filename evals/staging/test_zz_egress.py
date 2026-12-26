@@ -13,4 +13,8 @@ def test_the_check_fails_when_the_rules_are_gone(done):
     done["cluster"].k("-n", "staging", "delete", "networkpolicy", "staging-egress")
     network = done["cluster"].network()
     print(network)
-    assert any("reached the production store" in p for p in g5.network(network))
+    # Each check has to notice by itself, the one with a restarting production pod included.
+    problems = g5.network(network)
+    assert any("new staging pods reached" in p for p in problems)
+    assert any("as it started" in p for p in problems) and network["restart"].endswith("RRRRR")
+    assert not any("proves nothing" in p for p in problems), problems

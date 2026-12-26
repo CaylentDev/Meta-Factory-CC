@@ -18,6 +18,7 @@ spec:
   template:
     metadata: {labels: {app: prod-store}}
     spec:
+      terminationGracePeriodSeconds: 3
       enableServiceLinks: false
       automountServiceAccountToken: false
       containers:

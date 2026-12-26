@@ -7,7 +7,7 @@ import pytest
 import yaml
 from conftest import CHANGE, ROOT
 
-from gates import g5
+from gates import g5, staging
 
 HEAD, DIGEST = "a" * 40, "sha256:" + "b" * 64
 SPEC = yaml.safe_load((ROOT / CHANGE / "spec.yaml").read_text())
@@ -32,7 +32,7 @@ def good():
     return {
         "image": "localhost:5001/pipeline", "digest": DIGEST, "revision": HEAD,
         "images": {c: f"localhost:5001/pipeline@{DIGEST}" for c in ("webserver", "daemon")},
-        "network": {"control": "R" * 10, "staging": ["x" * 10] * 5, "restart": "x" * 80, "restarted_during_probe": True, "control_after": "R" * 10},
+        "network": {"control": "R" * 10, "staging": ["x" * 10] * 5, "restart": "x" * 80, "restart_control": "RRRxxxx" + "R" * 40, "restart_covered": True},
         "runs": runs, "delivered": delivered, "error": None, "expected": {**DAYS, "marker": "ZZPII"},
         "tables": {"on_time": marts("first"), "late": marts("corrected"), "rerun": marts("corrected")},
         "metrics": {"provider_match_rate": 0.99, "row_reconciliation": 0, "pii_leaks": 0},
@@ -74,8 +74,9 @@ FACTORY_FAULTS = {
     "too few pods tried": (change(["network", "staging"], ["x" * 10]), "not tested"),
     "the control fails too": (change(["network", "control"], "x" * 10), "proves nothing"),
     "a starting production pod let staging in": (change(["network", "restart"], "x" * 40 + "R" + "x" * 39), "as it started"),
-    "the restart came too late to be seen": (change(["network", "restarted_during_probe"], False), "not tested"),
-    "production never came back": (change(["network", "control_after"], "x" * 10), "after its restart"),
+    "the control ended last": (change(["network", "restart_covered"], False), "was not seen to restart"),
+    "production never restarted": (change(["network", "restart_control"], "R" * 40), "was not seen to restart"),
+    "production never came back": (change(["network", "restart_control"], "RRR" + "x" * 40), "was not seen to restart"),
     "network not tested": (change(["network"], {}), "proves nothing"),
 }
 PIPELINE_FAULTS = {
@@ -100,6 +101,7 @@ PIPELINE_FAULTS = {
     "a metric is off": (change(["metrics", "row_reconciliation"], 1), "row_reconciliation is 1"),
     "nothing measured": (change(["metrics"], {}), "was not measured"),
     "an identifier in a log": (change(["leaks", "logs of dagster"], 2), "2 lines in logs of dagster"),
+    "a log came back empty": (change(["leaks", "logs of dagster"], None), "could not be searched"),
     "logs not searched": (change(["leaks"], {}), "not searched"),
 }
 
@@ -134,3 +136,52 @@ def test_a_failed_change_gets_no_record():
     seen["metrics"] = {}
     with pytest.raises(ValueError):
         g5.release(CHANGE, SPEC, HEAD, "c" * 64, seen, judge(seen))
+
+
+# The deploy program around it, without a cluster -------------------------------------------------------------------
+
+class Cluster(staging.Staging):
+    """Everything but the cluster."""
+
+    def __init__(self, state, seen=None, error=None):
+        super().__init__(state)
+        self.seen, self.error, self.downs = seen, error, 0
+
+    def down(self, files=True):
+        self.downs += 1
+
+    def observe(self, *args):
+        if self.error:
+            raise self.error
+        return self.seen
+
+
+def decide(cluster):
+    return cluster.judge(ROOT, HEAD, CHANGE, SPEC, "c" * 64)
+
+
+def test_an_accepted_change_leaves_a_record(tmp_path):
+    cluster = Cluster(tmp_path, good())
+    assert decide(cluster).passed and cluster.downs == 2
+    assert json.loads((tmp_path / "staging/release.json").read_text())["digest"] == DIGEST
+
+
+def test_a_refused_change_leaves_observations_and_no_record(tmp_path):
+    seen = good()
+    seen["revision"] = "d" * 40
+    assert not decide(Cluster(tmp_path, seen)).passed
+    assert [f.name for f in (tmp_path / "staging").iterdir()] == ["observations.json"]
+
+
+@pytest.mark.parametrize("fixable", [True, False])
+def test_a_deploy_that_breaks_is_a_failure_and_cleans_up(tmp_path, fixable):
+    cluster = Cluster(tmp_path, error=staging.StagingFailed("no luck for ZZPII-M00001", fixable=fixable))
+    verdict = decide(cluster)
+    assert not verdict.passed and verdict.fixable is fixable and "ZZPII-M" not in verdict.problems[0]
+    assert cluster.downs == 2 and not (tmp_path / "staging/release.json").exists()
+
+
+@pytest.mark.parametrize("text", ["", "[1]", "not json", "null"])
+def test_a_malformed_measurement_counts_as_none(text):
+    assert staging.parse(text) == {}
+

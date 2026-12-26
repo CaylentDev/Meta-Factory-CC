@@ -11,6 +11,7 @@ hand. It does not yet run agents or deploy anything. Phase 1 turns it into a blu
 | [Feasibility result](docs/t1-feasibility.md) | What was tried on the data stack, and what is still unproven |
 | [Agents and gateway](docs/t6-agents.md) | How an agent is confined, and what its tests prove |
 | [Gates and the fix loop](docs/t7-gates.md) | What each gate checks, and when a run stops for a person |
+| [Staging and G5](docs/t8-staging.md) | How a change is deployed and judged, and what that does not prove |
 | [AGENTS.md](AGENTS.md) | Rules for any agent working here |
 
 ## Run the checks
