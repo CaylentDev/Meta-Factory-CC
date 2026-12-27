@@ -112,6 +112,18 @@ def test_refuses_other_endpoints(serve, path, method):
     assert call(request(), path, method)[0] == 404 and model.requests == []
 
 
+@pytest.mark.parametrize("path,method", [("/v1/files", "POST"), ("/v1/models", "GET")])
+def test_a_refusal_reaches_an_agent_that_is_still_sending(serve, tmp_path, path, method):
+    serve([])
+    c, body = Connection(tmp_path / "gw.sock"), b"x" * 1_000_000
+    c.putrequest(method, path)
+    c.putheader("content-length", str(len(body)))
+    c.endheaders()
+    time.sleep(0.3)
+    c.send(body)
+    assert c.getresponse().status == 404
+
+
 def test_a_tool_argument_named_source_is_not_mistaken_for_a_link():
     body = request(messages=[{"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "Write", "input": {
         "type": "image", "source": {"type": "url"}}}]}])

@@ -35,10 +35,14 @@ and say so: `policy/data/identities.json` holds the names, and the merge check d
 
 ### 2. Add the trust policies
 
-In each App's settings, open **Workload federation** and choose **New policy**. Keep the issuer. Every policy uses the
-repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, and one additional claim, `environment`.
+First create two [environments](https://github.com/CaylentDev/Meta-Factory-CC/settings/environments), `factory-publish` and
+`factory-approval`, without required reviewers. Their IDs are the `node_id` values on
+[this page](https://api.github.com/repos/CaylentDev/Meta-Factory-CC/environments).
 
-| App | Workflow file | Event | `environment` |
+In each App's settings, open **Workload federation** and choose **New policy**. Keep the issuer. Every policy uses the
+repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, and one additional claim, `environment_node_id`.
+
+| App | Workflow file | Event | Environment |
 | --- | --- | --- | --- |
 | Reviewer | `.github/workflows/factory-run.yml` | `push` | `factory-approval` |
 | Reviewer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-approval` |
@@ -46,11 +50,31 @@ repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, 
 | Test author, Builder, Deployer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-publish` |
 | Builder | `.github/workflows/propose-spec.yml` | `workflow_dispatch` | `factory-publish` |
 
+Choose **Claim**, `environment_node_id`, **Equals**, and paste the ID of the environment in the table. The form does not take the
+environment's name, because GitHub accepts either a branch or an environment name, not both. Never create a policy without
+this claim: any job in that workflow could then use the App. If an environment is ever deleted and made again, its ID
+changes, and sign-ins are refused until the policies are updated.
+
 ### 3. Add the client IDs
 
 Under [repository variables](https://github.com/CaylentDev/Meta-Factory-CC/settings/variables/actions), add each App's
 client ID from its settings page: `TEST_AUTHOR_CLIENT_ID`, `BUILDER_CLIENT_ID`, `DEPLOYER_CLIENT_ID`, `REVIEWER_CLIENT_ID`.
 They are not secrets.
+
+### 3b. Allow the merge check to run
+
+Since 2 December 2026 GitHub
+[blocks its trigger, `pull_request_target`](https://docs.github.com/actions/how-tos/administer/control-workflow-execution), in
+public repositories, because many projects use it to run a stranger's code. `merge-check.yml` never checks out or runs the
+pull request, and its token can only read. In the repository's **Settings**, under **Actions**, choose **Policies** and add an
+active policy that targets only `.github/workflows/merge-check.yml` and allows the event `pull_request_target`. Without it the
+check never reports, and the ruleset in step 4 blocks every merge.
+
+### 3c. Try the sign-ins
+
+Start [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml) from `main`. The
+four **Sign in** jobs must pass, and each prints the claims to compare with its App's policy. The next job then fails at the
+settings, as it should until step 4 is done, and nothing is attacked.
 
 ### 4. Turn on the ruleset (H4), last
 
@@ -62,8 +86,10 @@ Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), cho
 ### 5. Connect the model (H5), for the live run
 
 In the Claude Console, connect a workload of type GitHub Actions in a workspace with a spending limit. The rule's subject
-prefix is `repo:CaylentDev/Meta-Factory-CC:environment:factory-build`, with the claims `ref` = `refs/heads/main` and
-`event_name` = `push`. Add its IDs as repository variables: `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
+prefix is `repo:CaylentDev@373037645/Meta-Factory-CC@1509716152:environment:factory-build`, with the claims `ref` =
+`refs/heads/main` and `event_name` = `push`. The numbers are the owner's and the repository's IDs, which GitHub
+[puts in the subject](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) of repositories
+created after 15 July 2026. Add its IDs as repository variables: `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
 `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_WORKSPACE_ID`. **This is the step that can cost money.**
 
 ## Checked

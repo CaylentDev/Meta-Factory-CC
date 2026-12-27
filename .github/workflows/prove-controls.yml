@@ -1,7 +1,8 @@
 name: Prove the controls
 
 # Attacks the repository as each of the factory's Apps and passes only if GitHub refuses. Start it by hand after the Apps,
-# the ruleset or their permissions change. Uses no model.
+# the ruleset or their permissions change. Uses no model. The sign-ins come first and attack nothing, so they can be tried
+# before the ruleset is on: the next job then stops at the settings.
 on: {workflow_dispatch: {}}
 
 permissions: {}
@@ -9,8 +10,32 @@ permissions: {}
 defaults: {run: {shell: bash}}
 
 jobs:
+  sign-in:
+    name: Sign in as ${{ matrix.app }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: test-author, variable: TEST_AUTHOR_CLIENT_ID, environment: factory-publish}
+          - {app: builder, variable: BUILDER_CLIENT_ID, environment: factory-publish}
+          - {app: deployer, variable: DEPLOYER_CLIENT_ID, environment: factory-publish}
+          - {app: reviewer, variable: REVIEWER_CLIENT_ID, environment: factory-approval}
+    environment: {name: "${{ matrix.environment }}", deployment: false}
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with: {persist-credentials: false}
+      - name: What this job's identity says, to compare with the App's policy
+        run: python3 -m gates.controls claims
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with: {client-id: "${{ vars[matrix.variable] }}"}
+
   probe:
     name: Settings and probe
+    needs: sign-in
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

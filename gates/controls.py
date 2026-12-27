@@ -1,5 +1,6 @@
 """Prove that GitHub enforces what the factory relies on. Run by hand from main, once the settings are applied.
 
+    python -m gates.controls claims                    what this job's GitHub identity says, as trust policies see it
     python -m gates.controls settings                  the live rules for main match .github/rulesets/main.json
     python -m gates.controls probe                     open a pull request to attack, as the builder; prints pull=N
     python -m gates.controls attack --pull N           as the App whose token is in GH_TOKEN: approve, merge, push to main
@@ -9,14 +10,18 @@ Every attack is expected to be refused. One that succeeds is reported and fails 
 commit to main, so even a success changes no file.
 """
 import argparse
+import base64
 import json
 import os
 import sys
+import urllib.parse
 
+from gates import model_token
 from gates.github import Api, ApiError
 from gates.paths import ROOT
 
 BRANCH = "probe/run-{}"
+CLAIMS = ("sub", "repository", "workflow_ref", "ref", "event_name", "environment", "environment_node_id", "aud")
 
 
 def differences(wanted: dict, live: list[dict]) -> list[str]:
@@ -34,6 +39,16 @@ def differences(wanted: dict, live: list[dict]) -> list[str]:
             elif not any(r.get("parameters", {}).get(key) == value for r in found):
                 problems.append(f"{rule['type']}: {key} is not {json.dumps(value)}")
     return problems
+
+
+def claims() -> dict:
+    """The claims that trust policies compare. Nothing else is returned: the identity itself could be exchanged."""
+    audience = urllib.parse.quote("https://github.com/login/oauth", safe="")
+    identity = model_token.ask(f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={audience}",
+                               {"authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"})["value"]
+    body = identity.split(".")[1]
+    said = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    return {name: said.get(name) for name in CLAIMS}
 
 
 def settings(api) -> list[str]:
@@ -86,9 +101,12 @@ def held(results: dict[str, str]) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["settings", "probe", "attack", "clean"])
+    ap.add_argument("action", choices=["claims", "settings", "probe", "attack", "clean"])
     ap.add_argument("--pull", type=int)
     args = ap.parse_args(argv)
+    if args.action == "claims":
+        print(json.dumps(claims(), indent=2))
+        return 0
     api = Api(os.environ["GH_TOKEN"])
     if args.action == "settings":
         problems = settings(api)

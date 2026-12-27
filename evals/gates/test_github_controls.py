@@ -1,4 +1,5 @@
 """Approval evidence, publishing, the merge check and the control proof, against a GitHub that lives in memory."""
+import base64
 import json
 import os
 import pwd
@@ -297,6 +298,25 @@ def test_live_rules_must_match_the_file():
             weak = live()
             weak[i]["parameters"][key] = value[1:] if isinstance(value, list) else 0 if type(value) is int else not value
             assert controls.differences(RULESET, weak), key
+
+
+def test_a_job_shows_its_claims_but_never_its_identity(monkeypatch, capsys):
+    said = {"sub": "repo:o@1/r@2:environment:e", "environment": "e", "jti": "once"}
+    identity = "head." + base64.urlsafe_b64encode(json.dumps(said).encode()).decode().rstrip("=") + ".signature"
+    monkeypatch.setattr(model_token, "ask", lambda *a: {"value": identity})
+    for name in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
+        monkeypatch.setenv(name, "https://here?x=1")
+    assert controls.main(["claims"]) == 0
+    out = capsys.readouterr().out
+    assert json.loads(out)["sub"] == said["sub"] and "signature" not in out and "once" not in out
+
+
+def test_nothing_is_attacked_before_the_settings_are_checked():
+    jobs = WORKFLOWS["prove-controls"]["jobs"]
+    assert jobs["probe"]["needs"] == "sign-in" and jobs["attack"]["needs"] == "probe"
+    assert not re.search(r"controls (probe|attack)", str(jobs["sign-in"]))
+    text = str(jobs["probe"])
+    assert text.index("controls settings") < text.index("controls probe") and "continue-on-error" not in text
 
 
 @pytest.mark.parametrize("extra, ok", [({}, True), ({"bypass_actors": [{"actor_id": 1}]}, False), ({"current_user_can_bypass": "always"}, False)])

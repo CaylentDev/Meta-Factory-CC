@@ -179,6 +179,7 @@ class Gateway(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 class Handler(BaseHTTPRequestHandler):
     server: Gateway
+    body_read = False
 
     def log_message(self, *args):
         pass  # paths and peers are not worth logging, and content never is
@@ -196,6 +197,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def refuse(self, status: int, reason: str):
+        # Closing while the agent is still sending would show it a broken connection, which it retries, instead of the refusal.
+        size = self.headers.get("content-length", "")
+        left = min(int(size), 2 * MAX_BODY) if size.isdigit() and not self.body_read else 0
+        while left and (chunk := self.rfile.read(min(left, 65536))):
+            left -= len(chunk)
         self.server.log(outcome="refused", status=status, reason=reason)
         self.reply(status, json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": f"factory gateway: {reason}"}}).encode(),
                    extra=[("x-should-retry", "false")])
@@ -216,7 +222,8 @@ class Handler(BaseHTTPRequestHandler):
             size = self.headers.get("content-length", "")
             if not size.isdigit() or int(size) > MAX_BODY:
                 raise Refused(413, "request size missing or too large")
-            body, removed = prepare(self.rfile.read(int(size)))
+            raw, self.body_read = self.rfile.read(int(size)), True
+            body, removed = prepare(raw)
             payload = json.dumps(body, ensure_ascii=False).encode()
             held = ceiling(body, len(payload))
             self.server.ledger.hold(held)

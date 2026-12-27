@@ -48,10 +48,10 @@ def network(seen: dict) -> list[str]:
     if len(probes) < 3 or not all(re.fullmatch("x{5,}", p) for p in probes):
         problems.append(f"new staging pods reached the production store, or were not tested: {probes}")
     # A production pod that has only just started must refuse staging too. The control reached the old pod, lost it, and
-    # reached the new one, all while staging was still trying.
+    # reached the new one, all while staging was still trying. One lost try is not a restart, and does not undo one.
     if not re.fullmatch("x{20,}", seen.get("restart", "")):
         problems.append(f"staging reached a production pod as it started, or this was not tested: {seen.get('restart')!r}")
-    if not re.fullmatch("R+x+R{5,}", seen.get("restart_control", "")) or not seen.get("restart_covered"):
+    if not re.fullmatch("R[Rx]*x{3,}[Rx]*R{5,}", seen.get("restart_control", "")) or not seen.get("restart_covered"):
         problems.append("the production store was not seen to restart while staging was trying, so that test proves nothing")
     return problems
 
