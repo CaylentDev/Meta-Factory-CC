@@ -2,6 +2,8 @@
 
 ``judge`` takes plain data collected by gates/staging.py and touches no cluster, so every rule here can be tested without one.
 """
+import hashlib
+import json
 import re
 from collections import Counter
 
@@ -139,10 +141,14 @@ def leaks(seen: dict) -> list[str]:
             for where, lines in found.items() if lines != 0]
 
 
-def release(change: str, spec: dict, head: str, lock_digest: str, seen: dict, verdict: Verdict) -> dict:
+def lock_digest(lock: dict) -> str:
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()
+
+
+def release(change: str, spec: dict, head: str, lock_sha256: str, seen: dict, verdict: Verdict) -> dict:
     """What was accepted. Promotion deploys exactly this digest, and nothing without such a record."""
     if not verdict.passed:
         raise ValueError("only an accepted change gets a release record")
     return {"schema_version": "1.0", "change": change, "spec_id": spec["id"], "commit": head, "image": seen["image"], "digest": seen["digest"],
-            "lock_sha256": lock_digest, "metrics": verdict.details["metrics"], "slos": verdict.details["slos"],
+            "lock_sha256": lock_sha256, "metrics": verdict.details["metrics"], "slos": verdict.details["slos"],
             "tables": {name: {k: t[k] for k in ("rows", "digest", "snapshot")} for name, t in seen["tables"]["rerun"].items()}}

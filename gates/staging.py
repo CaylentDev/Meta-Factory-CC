@@ -6,7 +6,6 @@
 code runs only inside the cluster, never in this process, which reads its output as data.
 """
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -20,7 +19,7 @@ from pathlib import Path
 
 import jsonschema
 
-from gates import g5, paths, workspace
+from gates import g5, lock, paths, workspace
 from gates.gitio import commit_sha, git
 from gates.redact import redact
 from gates.verdict import Verdict
@@ -68,10 +67,9 @@ class Staging:
 
     def accept(self, run) -> Verdict:
         """The G5 step of a factory run."""
-        lock_digest = hashlib.sha256(json.dumps(run.lock, sort_keys=True).encode()).hexdigest()
-        return self.judge(run.repo, run.head, run.change, run.spec, lock_digest)
+        return self.judge(run.repo, run.head, run.change, run.spec, g5.lock_digest(run.lock))
 
-    def judge(self, repo, head: str, change: str, spec: dict, lock_digest: str) -> Verdict:
+    def judge(self, repo, head: str, change: str, spec: dict, lock_sha256: str) -> Verdict:
         self.down()
         self.state.mkdir(parents=True)
         try:
@@ -84,7 +82,7 @@ class Staging:
         (self.state / "observations.json").write_text(json.dumps(seen, indent=2) + "\n")
         verdict = g5.judge(spec, change, head, seen)
         if verdict.passed:
-            record = g5.release(change, spec, head, lock_digest, seen, verdict)
+            record = g5.release(change, spec, head, lock_sha256, seen, verdict)
             jsonschema.validate(record, json.loads((paths.ROOT / "schemas/release.schema.json").read_text()))
             (self.state / "release.json").write_text(json.dumps(record, indent=2) + "\n")
         return verdict
@@ -263,8 +261,7 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", action="store_true", help="leave the cluster running")
     args = ap.parse_args(argv)
     head = commit_sha(args.repo, args.rev)
-    from gates import lock
-    digest = hashlib.sha256(json.dumps(lock.record(args.repo, head), sort_keys=True).encode()).hexdigest()
+    digest = g5.lock_digest(lock.record(args.repo, head))
     verdict = Staging(args.state, keep=args.keep).judge(args.repo, head, args.change.rstrip("/"), workspace.read_spec(args.repo, head, args.change), digest)
     print(json.dumps(verdict.as_dict(), indent=2))
     return 0 if verdict.passed else 1

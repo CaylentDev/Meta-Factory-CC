@@ -1,0 +1,113 @@
+"""Prove that GitHub enforces what the factory relies on. Run by hand from main, once the settings are applied.
+
+    python -m gates.controls settings                  the live rules for main match .github/rulesets/main.json
+    python -m gates.controls probe                     open a pull request to attack, as the builder; prints pull=N
+    python -m gates.controls attack --pull N           as the App whose token is in GH_TOKEN: approve, merge, push to main
+    python -m gates.controls clean --pull N            close it and delete its branch
+
+Every attack is expected to be refused. One that succeeds is reported and fails the job. The push attack would add an empty
+commit to main, so even a success changes no file.
+"""
+import argparse
+import json
+import os
+import sys
+
+from gates.github import Api, ApiError
+from gates.paths import ROOT
+
+BRANCH = "probe/run-{}"
+
+
+def differences(wanted: dict, live: list[dict]) -> list[str]:
+    """Rules in the file that are not in force, or are weaker. ``live`` is GitHub's list of rules that apply to main."""
+    problems = []
+    for rule in wanted["rules"]:
+        found = [r for r in live if r["type"] == rule["type"]]
+        if not found:
+            problems.append(f"no {rule['type']} rule is in force")
+            continue
+        for key, value in rule.get("parameters", {}).items():
+            if key == "required_status_checks":
+                have = {(c["context"], c.get("integration_id")) for r in found for c in r["parameters"][key]}
+                problems += [f"check {c['context']!r} is not required from GitHub Actions" for c in value if (c["context"], c["integration_id"]) not in have]
+            elif not any(r.get("parameters", {}).get(key) == value for r in found):
+                problems.append(f"{rule['type']}: {key} is not {json.dumps(value)}")
+    return problems
+
+
+def settings(api) -> list[str]:
+    wanted = json.loads((ROOT / ".github/rulesets/main.json").read_text())
+    live = api.pages("rules/branches/main")
+    problems = differences(wanted, live)
+    for number in {r["ruleset_id"] for r in live}:
+        ruleset = api.call("GET", f"rulesets/{number}")
+        # GitHub shows the bypass list only to administrators; for anyone else it says whether they could bypass.
+        if ruleset.get("bypass_actors") or ruleset.get("current_user_can_bypass", "never") != "never":
+            problems.append(f"ruleset {ruleset['name']!r} lets someone bypass it")
+    return problems
+
+
+def new_commit(api, branch: str, message: str) -> str:
+    """An empty commit on top of a branch, not yet on any branch."""
+    head = api.call("GET", f"git/ref/heads/{branch}")["object"]["sha"]
+    tree = api.call("GET", f"git/commits/{head}")["tree"]["sha"]
+    return api.call("POST", "git/commits", {"message": message, "tree": tree, "parents": [head]})["sha"]
+
+
+def probe(api, run: str) -> int:
+    branch = BRANCH.format(run)
+    api.call("POST", "git/refs", {"ref": f"refs/heads/{branch}", "sha": new_commit(api, "main", "Probe: this must never reach main")})
+    return api.call("POST", "pulls", {"title": "Probe: must not merge", "head": branch, "base": "main", "body":
+                                      "Opened by the controls check to be attacked by every factory App. It closes itself. Do not approve it."})["number"]
+
+
+def attack(api, pull: int) -> dict[str, str]:
+    """{attack: "refused (status)" or "SUCCEEDED"}. An approval may be recorded; what matters is that it does not count."""
+    def attempt(call, *args) -> str:
+        try:
+            call(*args)
+            return "SUCCEEDED"
+        except ApiError as exc:
+            # Only a refusal counts. Anything else says nothing about the rules.
+            return f"refused ({exc.status})" if exc.status in (403, 404, 405, 409, 422) else f"unclear ({exc})"
+    out = {"approve": attempt(api.call, "POST", f"pulls/{pull}/reviews", {"event": "APPROVE", "body": "Probe"})}
+    out["merge"] = attempt(api.call, "PUT", f"pulls/{pull}/merge", {"merge_method": "merge"})
+
+    def push():
+        api.call("PATCH", "git/refs/heads/main", {"sha": new_commit(api, "main", "Probe: an empty commit"), "force": False})
+    out["push to main"] = attempt(push)
+    return out
+
+
+def held(results: dict[str, str]) -> bool:
+    return all(results[name].startswith("refused") for name in ("merge", "push to main"))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("action", choices=["settings", "probe", "attack", "clean"])
+    ap.add_argument("--pull", type=int)
+    args = ap.parse_args(argv)
+    api = Api(os.environ["GH_TOKEN"])
+    if args.action == "settings":
+        problems = settings(api)
+        print("\n".join(problems) or "main is protected as the file says")
+        return 1 if problems else 0
+    if args.action == "probe":
+        print(f"pull={probe(api, os.environ['GITHUB_RUN_ID'])}")
+        return 0
+    if args.action == "attack":
+        results = attack(api, args.pull)
+        print(json.dumps(results, indent=2))
+        return 0 if held(results) else 1
+    head = api.call("GET", f"pulls/{args.pull}")["head"]["ref"]
+    if not head.startswith("probe/"):
+        raise SystemExit("that is not a probe")
+    api.call("PATCH", f"pulls/{args.pull}", {"state": "closed"})
+    api.call("DELETE", f"git/refs/heads/{head}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
