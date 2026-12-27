@@ -82,6 +82,7 @@ FACTORY_FAULTS = {
     "the control ended last": (change(["network", "restart_covered"], False), "was not seen to restart"),
     "production never restarted": (change(["network", "restart_control"], "R" * 40), "was not seen to restart"),
     "production never came back": (change(["network", "restart_control"], "RRR" + "x" * 40), "was not seen to restart"),
+    "one lost try is not a restart": (change(["network", "restart_control"], "R" * 20 + "x" + "R" * 40), "was not seen to restart"),
     "network not tested": (change(["network"], {}), "proves nothing"),
 }
 PIPELINE_FAULTS = {
@@ -187,6 +188,10 @@ def test_a_second_pod_with_another_image_is_not_hidden(tmp_path):
         cluster = staging.Staging(tmp_path)
         cluster.k = lambda *a, **k: json.dumps({"items": [pod(d) for d in digests] + [{"status": {}}]})
         assert (g5.provenance(HEAD, {**good(), "images": cluster.running()}) == []) is clean
+
+
+def test_a_lost_try_after_the_restart_does_not_undo_it():
+    assert g5.network({**good()["network"], "restart_control": "RRxxxxRRRRRxRRRRR"}) == []
 
 
 def reach(s3: int, catalog: int, seconds: float):
