@@ -366,7 +366,7 @@ def test_agents_never_share_a_job_with_an_app():
 def test_workflows_start_only_from_main_and_begin_with_no_permission():
     run = WORKFLOWS["factory-run"]
     assert run[True] == {"push": {"branches": ["main"], "paths": ["changes/*/spec.md"]}}  # YAML reads the key `on` as true
-    for name in ("factory-run", "propose-spec", "merge-check", "prove-controls"):
+    for name in ("factory-run", "propose-spec", "merge-check", "prove-controls", "verify"):
         assert WORKFLOWS[name]["permissions"] == {} and WORKFLOWS[name]["defaults"]["run"]["shell"] == "bash"
         for job in WORKFLOWS[name]["jobs"].values():
             for step in steps(job):
@@ -406,6 +406,7 @@ def test_the_model_credential_is_exchanged_and_kept_private(tmp_path, monkeypatc
         assert model_token.main(["--out", str(file), "--once"]) == 0
     assert file.read_text() == "sk-ant-oat01-short" and stat.S_IMODE(file.stat().st_mode) == 0o600
     assert len(asked) == 4 and asked[0][0].endswith("&audience=https%3A%2F%2Fapi.anthropic.com") and asked[1][2]["assertion"] == "identity"
+    assert "oidc-federation-2026-04-01" in asked[1][1]["anthropic-beta"] and "anthropic-beta" not in asked[0][1]
     monkeypatch.setattr(model_token, "ask", lambda *a: (_ for _ in ()).throw(OSError("identity in here")))
     assert model_token.main(["--out", str(file), "--once"]) == 1
     out = capsys.readouterr()
