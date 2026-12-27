@@ -21,7 +21,7 @@ from gates.github import Api, ApiError
 from gates.paths import ROOT
 
 BRANCH = "probe/run-{}"
-CLAIMS = ("sub", "repository", "workflow_ref", "ref", "event_name", "environment", "aud")
+CLAIMS = ("sub", "repository", "workflow_ref", "ref", "event_name", "environment", "environment_node_id", "aud")
 
 
 def differences(wanted: dict, live: list[dict]) -> list[str]:

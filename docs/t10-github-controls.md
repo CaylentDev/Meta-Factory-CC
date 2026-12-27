@@ -35,10 +35,14 @@ and say so: `policy/data/identities.json` holds the names, and the merge check d
 
 ### 2. Add the trust policies
 
-In each App's settings, open **Workload federation** and choose **New policy**. Keep the issuer. Every policy uses the
-repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, and one additional claim, `environment`.
+First create two [environments](https://github.com/CaylentDev/Meta-Factory-CC/settings/environments), `factory-publish` and
+`factory-approval`, without required reviewers. Their IDs are the `node_id` values on
+[this page](https://api.github.com/repos/CaylentDev/Meta-Factory-CC/environments).
 
-| App | Workflow file | Event | `environment` |
+In each App's settings, open **Workload federation** and choose **New policy**. Keep the issuer. Every policy uses the
+repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, and one additional claim, `environment_node_id`.
+
+| App | Workflow file | Event | Environment |
 | --- | --- | --- | --- |
 | Reviewer | `.github/workflows/factory-run.yml` | `push` | `factory-approval` |
 | Reviewer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-approval` |
@@ -46,10 +50,10 @@ repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, 
 | Test author, Builder, Deployer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-publish` |
 | Builder | `.github/workflows/propose-spec.yml` | `workflow_dispatch` | `factory-publish` |
 
-If the form shows `environment` greyed out, choose **Custom claim** and type the name. If that is refused too, use the claim
-`sub` instead, which ends with the environment's name:
-`repo:CaylentDev@373037645/Meta-Factory-CC@1509716152:environment:factory-publish`, or `...:environment:factory-approval` for the
-Reviewer. Never create a policy with neither: any job in that workflow could then use the App.
+Choose **Claim**, `environment_node_id`, **Equals**, and paste the ID of the environment in the table. The form does not take the
+environment's name, because GitHub accepts either a branch or an environment name, not both. Never create a policy without
+this claim: any job in that workflow could then use the App. If an environment is ever deleted and made again, its ID
+changes, and sign-ins are refused until the policies are updated.
 
 ### 3. Add the client IDs
 
