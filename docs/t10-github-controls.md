@@ -54,7 +54,14 @@ They are not secrets.
 
 ### 4. Turn on the ruleset (H4), last
 
-Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
+First allow the merge check to run. Since 2 December 2026 GitHub
+[blocks its trigger, `pull_request_target`](https://docs.github.com/actions/how-tos/administer/control-workflow-execution), in
+public repositories, because many projects use it to run a stranger's code. `merge-check.yml` never checks out or runs the
+pull request, and its token can only read. In the repository's **Settings**, under **Actions**, choose **Policies** and add an
+active policy that targets only `.github/workflows/merge-check.yml` and allows the event `pull_request_target`. Without it the
+check never reports, and the ruleset blocks every merge.
+
+Then, under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
 [`.github/rulesets/main.json`](../.github/rulesets/main.json). Then start
 [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml).
 
