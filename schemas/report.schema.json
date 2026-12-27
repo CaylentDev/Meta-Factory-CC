@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What verify.sh found",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "phase", "commit", "dirty", "levels_requested", "result", "summary", "exit_criteria", "checks", "fingerprint"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "phase": {"const": 0},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "dirty": {"type": "boolean", "description": "Whether files differed from the commit. Evidence for a commit needs false"},
+    "levels_requested": {"type": "array", "items": {"enum": ["L", "C", "G"]}, "minItems": 1, "uniqueItems": true},
+    "result": {"enum": ["pass", "fail"]},
+    "summary": {"type": "object", "additionalProperties": {"type": "integer"}},
+    "exit_criteria": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["EX1", "EX2", "EX3", "EX4"],
+      "patternProperties": {"^EX[1-4]$": {"enum": ["pass", "fail", "not_proven"]}}
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the report without fingerprint and durations. Two runs with the same findings have the same one"
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "criterion", "kind", "level", "status", "expected", "observed", "evidence", "duration_ms"],
+        "properties": {
+          "id": {"type": "string"},
+          "criterion": {"type": "string", "pattern": "^(AC-\\d{2}|ALL)$"},
+          "kind": {"enum": ["positive", "negative", "seeded_fault", "suite"]},
+          "level": {"enum": ["L", "C", "G"]},
+          "status": {"enum": ["pass", "fail", "skipped", "error", "not_requested"]},
+          "expected": {"type": "string"},
+          "observed": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "duration_ms": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

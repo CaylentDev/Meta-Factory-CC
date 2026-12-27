@@ -63,11 +63,21 @@ def serve(tmp_path):
         model.__exit__()
 
 
+def test_a_short_lived_token_is_sent_the_way_the_api_takes_it(serve, tmp_path):
+    model, call, log, _ = serve([[text("one")], [text("two")]])
+    (tmp_path / "key").write_text("sk-ant-oat01-test")
+    assert call(request())[0] == 200
+    (tmp_path / "key").write_text("sk-ant-oat01-fresh")  # replaced while the gateway runs
+    assert call(request())[0] == 200
+    assert [h["authorization"] for h in model.headers] == ["Bearer sk-ant-oat01-test", "Bearer sk-ant-oat01-fresh"]
+    assert all("oauth-2025-04-20" in h["anthropic-beta"] and "x-api-key" not in h for h in model.headers)
+
+
 def test_passes_a_normal_request_and_keeps_the_credential_to_itself(serve):
     model, call, log, spent = serve([[text("all good")]])
     status, body = call(request(metadata={"user_id": "machine-7"}))
     assert status == 200 and "message_stop" in body
-    assert model.headers[0]["x-api-key"] == SECRET
+    assert model.headers[0]["x-api-key"] == SECRET and "anthropic-beta" not in model.headers[0]
     assert SECRET not in body + log()
     assert "metadata" not in model.requests[0]
     assert spent() == pytest.approx((1000 * 2 + 100 * 10) / 1e6)

@@ -3,7 +3,7 @@
   "title": "Release record: what staging accepted, and what promotion may deploy",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "change", "spec_id", "commit", "image", "digest", "lock_sha256", "metrics", "slos", "tables"],
+  "required": ["schema_version", "change", "spec_id", "commit", "image", "digest", "support", "lock_sha256", "metrics", "slos", "tables"],
   "properties": {
     "schema_version": {"const": "1.0"},
     "change": {"type": "string", "pattern": "^changes/\\d{4}-[a-z0-9-]+$"},
@@ -11,6 +11,16 @@
     "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "image": {"type": "string"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "support": {
+      "description": "Digests of the factory's own images that production needs beside the pipeline",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lakekeeper", "acceptance"],
+      "properties": {
+        "lakekeeper": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "acceptance": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
     "lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
     "slos": {

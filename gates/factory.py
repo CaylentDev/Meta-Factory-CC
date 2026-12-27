@@ -193,7 +193,7 @@ def main(argv=None) -> int:
     def agent(**kw):
         return run_agent.run(args.repo, change=args.change, adapter=args.adapter, recording=args.recording, socket=args.socket,
                              hide=[Path(args.state).resolve(), *args.hide], **kw)
-    accept = staging.Staging(args.state).accept if args.staging else None
+    accept = staging.Staging(args.state, save=True).accept if args.staging else None
     outcome = Run(args.repo, args.change, args.base, args.state, agent, accept).execute(json.loads(Path(args.evidence).read_text()))
     print(json.dumps(outcome, indent=2))
     return 0 if outcome["result"] == "ready" else 1

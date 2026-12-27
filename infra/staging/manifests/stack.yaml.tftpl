@@ -1,17 +1,18 @@
+# The whole stack, in staging or in the simulated production (var.namespace).
 # enableServiceLinks is off everywhere: Kubernetes would otherwise set S3_PORT, which SeaweedFS reads as a setting.
 apiVersion: v1
 kind: Service
-metadata: {name: postgres, namespace: staging}
+metadata: {name: postgres, namespace: ${namespace}}
 spec: {selector: {app: postgres}, ports: [{port: 5432, targetPort: 5432, protocol: TCP}]}
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: postgres-init, namespace: staging}
+metadata: {name: postgres-init, namespace: ${namespace}}
 data: {init.sql: "create database dagster; create database lakekeeper;"}
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: postgres, namespace: staging}
+metadata: {name: postgres, namespace: ${namespace}}
 spec:
   selector: {matchLabels: {app: postgres}}
   template:
@@ -22,19 +23,19 @@ spec:
       containers:
         - name: postgres
           image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-          env: [{name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: staging, key: pg_password}}}]
+          env: [{name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: store, key: pg_password}}}]
           volumeMounts: [{name: init, mountPath: /docker-entrypoint-initdb.d}]
           readinessProbe: {exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1, -d, lakekeeper]}, periodSeconds: 2}
       volumes: [{name: init, configMap: {name: postgres-init}}]
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: s3, namespace: staging}
+metadata: {name: s3, namespace: ${namespace}}
 spec: {selector: {app: s3}, ports: [{port: 8333, targetPort: 8333, protocol: TCP}]}
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: s3, namespace: staging}
+metadata: {name: s3, namespace: ${namespace}}
 spec:
   selector: {matchLabels: {app: s3}}
   template:
@@ -48,16 +49,16 @@ spec:
           args: [server, -s3, -s3.config=/etc/s3/s3.json, -dir=/data]
           volumeMounts: [{name: config, mountPath: /etc/s3}]
           readinessProbe: {tcpSocket: {port: 8333}, periodSeconds: 2}
-      volumes: [{name: config, secret: {secretName: staging, items: [{key: s3.json, path: s3.json}]}}]
+      volumes: [{name: config, secret: {secretName: store, items: [{key: s3.json, path: s3.json}]}}]
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: lakekeeper, namespace: staging}
+metadata: {name: lakekeeper, namespace: ${namespace}}
 spec: {selector: {app: lakekeeper}, ports: [{port: 8181, targetPort: 8181, protocol: TCP}]}
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: lakekeeper, namespace: staging}
+metadata: {name: lakekeeper, namespace: ${namespace}}
 spec:
   selector: {matchLabels: {app: lakekeeper}}
   template:
@@ -79,7 +80,7 @@ spec:
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: collector, namespace: staging}
+metadata: {name: collector, namespace: ${namespace}}
 data:
   config.yaml: |
     receivers:
@@ -95,7 +96,7 @@ data:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: collector, namespace: staging}
+metadata: {name: collector, namespace: ${namespace}}
 spec:
   selector: {app: collector}
   ports:
@@ -104,7 +105,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: collector, namespace: staging}
+metadata: {name: collector, namespace: ${namespace}}
 spec:
   selector: {matchLabels: {app: collector}}
   template:
@@ -128,18 +129,19 @@ spec:
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: pipeline, namespace: staging}
-data: {FACTORY_TARGET: staging, FACTORY_COLLECTOR: collector, LAKE_CATALOG: "http://lakekeeper:8181/catalog", LAKE_WAREHOUSE: staging, S3_HOST: "s3:8333"}
+metadata: {name: pipeline, namespace: ${namespace}}
+data: {FACTORY_TARGET: staging, FACTORY_COLLECTOR: collector, LAKE_CATALOG: "http://lakekeeper:8181/catalog", LAKE_WAREHOUSE: ${warehouse}, S3_HOST: "s3:8333"}
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: dagster, namespace: staging}
+metadata: {name: dagster, namespace: ${namespace}}
 spec: {selector: {app: dagster}, ports: [{port: 3000, targetPort: 3000, protocol: TCP}]}
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: dagster, namespace: staging}
+metadata: {name: dagster, namespace: ${namespace}}
 spec:
+  replicas: ${dagster_replicas}
   selector: {matchLabels: {app: dagster}}
   template:
     metadata: {labels: {app: dagster}}
@@ -163,10 +165,10 @@ spec:
           volumeMounts: [{name: tmp, mountPath: /tmp}]
       volumes: [{name: tmp, emptyDir: {}}]
 ---
-# Staging pods may talk only to staging pods, and to cluster DNS.
+# Pods may talk only to pods of their own namespace, and to cluster DNS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: staging-egress, namespace: staging}
+metadata: {name: stack-egress, namespace: ${namespace}}
 spec:
   podSelector: {}
   policyTypes: [Egress]
