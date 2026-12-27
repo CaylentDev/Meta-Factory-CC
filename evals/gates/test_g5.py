@@ -1,6 +1,11 @@
 """G5's rules, on recorded observations: AC-10, AC-12 and AC-13. evals/staging makes the observations for real."""
 import copy
 import json
+import os
+import socket
+import subprocess
+import sys
+import time
 
 import jsonschema
 import pytest
@@ -30,7 +35,7 @@ def good():
     data = lambda items: [{"namespace": "lake", "name": i["name"]} for i in items]
     marts = lambda digest: {"marts.claims_enriched": table(digest, ["claim_id", "member_key"]), "marts.claims_quarantine": table("q", ["row_key"])}
     return {
-        "image": "localhost:5001/pipeline", "digest": DIGEST, "revision": HEAD,
+        "image": "localhost:5001/pipeline", "digest": DIGEST, "revision": HEAD, "support": {"lakekeeper": DIGEST, "acceptance": DIGEST},
         "images": {c: f"localhost:5001/pipeline@{DIGEST}" for c in ("webserver", "daemon")},
         "network": {"control": "R" * 10, "staging": ["x" * 10] * 5, "restart": "x" * 80, "restart_control": "RRRxxxx" + "R" * 40, "restart_covered": True},
         "runs": runs, "delivered": delivered, "error": None, "expected": {**DAYS, "marker": "ZZPII"},
@@ -171,6 +176,76 @@ def test_a_refused_change_leaves_observations_and_no_record(tmp_path):
     seen["revision"] = "d" * 40
     assert not decide(Cluster(tmp_path, seen)).passed
     assert [f.name for f in (tmp_path / "staging").iterdir()] == ["observations.json"]
+
+
+def test_a_second_pod_with_another_image_is_not_hidden(tmp_path):
+    """While one pod replaces another, both are listed, in any order."""
+    def pod(digest):
+        return {"status": {"containerStatuses": [{"name": c, "imageID": f"localhost:5001/pipeline@{digest}"} for c in ("webserver", "daemon")]}}
+    other = "sha256:" + "d" * 64
+    for digests, clean in (([DIGEST], True), ([DIGEST, DIGEST], True), ([other, DIGEST], False), ([DIGEST, other], False)):
+        cluster = staging.Staging(tmp_path)
+        cluster.k = lambda *a, **k: json.dumps({"items": [pod(d) for d in digests] + [{"status": {}}]})
+        assert (g5.provenance(HEAD, {**good(), "images": cluster.running()}) == []) is clean
+
+
+def reach(s3: int, catalog: int, seconds: float):
+    env = {**os.environ, "S3_HOST": f"127.0.0.1:{s3}", "LAKE_CATALOG": f"http://127.0.0.1:{catalog}/catalog"}
+    return subprocess.Popen([sys.executable, "-c", staging.REACH, str(seconds)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def test_a_new_pod_waits_until_both_stores_answer():
+    with socket.socket() as s3, socket.socket() as catalog:
+        for s in (s3, catalog):
+            s.bind(("127.0.0.1", 0))
+        s3.listen()
+        ports = s3.getsockname()[1], catalog.getsockname()[1]
+        out, err = reach(*ports, 1).communicate(timeout=20)
+        assert not out and f"no connection to 127.0.0.1:{ports[1]}: " in err  # one store is not enough, and it says why
+        waiting = reach(*ports, 30)
+        time.sleep(1.5)
+        assert waiting.poll() is None
+        catalog.listen()
+        assert "stores answer" in waiting.communicate(timeout=20)[0] and waiting.returncode == 0
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_only_probes_start_before_the_stores_answer(tmp_path, reached):
+    cluster, pods = staging.Staging(tmp_path), []
+    cluster.acceptance = "localhost:5001/acceptance@" + DIGEST
+
+    def k(*args, stdin=None, **kw):
+        if "create" in args:
+            pods.append(json.loads(stdin))
+        if "pod" in args and "get" in args:
+            init = [{"state": {"terminated": {"exitCode": 0 if reached else 1}}}] if pods[-1]["spec"]["initContainers"] else []
+            main = {"terminated": {"exitCode": 0}} if reached or not init else {"waiting": {"reason": "PodInitializing"}}
+            return json.dumps({"status": {"phase": "Succeeded" if "terminated" in main else "Failed", "initContainerStatuses": init, "containerStatuses": [{"state": main}]}})
+        return "no connection to s3:8333: refused" if "reach" in args else "done"
+    cluster.k = k
+    if reached:
+        assert cluster.pod("staging", ["true"]) == (0, "done", "")
+    else:
+        with pytest.raises(staging.StagingFailed, match="no connection to s3:8333: refused") as failed:
+            cluster.pod("staging", ["true"])
+        assert not failed.value.fixable  # the pipeline is not to blame
+    assert pods[-1]["spec"]["initContainers"][0]["command"][2] == staging.REACH
+    cluster.pod("prod-sim", ["true"])
+    assert not pods[-1]["spec"]["initContainers"]
+    del pods[:]
+    cluster.network()
+    probes = [p for p in pods if p["metadata"]["namespace"] == "staging"]
+    assert len(probes) == 6 and not any(p["spec"]["initContainers"] for p in probes)
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_images_are_kept_only_for_an_accepted_change(tmp_path, monkeypatch, ok):
+    monkeypatch.setattr(staging, "sh", lambda *a, **k: a[-1].mkdir())
+    seen = good()
+    seen["revision"] = HEAD if ok else "d" * 40
+    cluster = Cluster(tmp_path, seen)
+    cluster.save = True
+    assert decide(cluster).passed is ok and (tmp_path / "staging/registry").exists() is ok
 
 
 @pytest.mark.parametrize("fixable", [True, False])
