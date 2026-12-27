@@ -46,6 +46,11 @@ repository `CaylentDev/Meta-Factory-CC`, the branch `main`, one selected event, 
 | Test author, Builder, Deployer | `.github/workflows/prove-controls.yml` | `workflow_dispatch` | `factory-publish` |
 | Builder | `.github/workflows/propose-spec.yml` | `workflow_dispatch` | `factory-publish` |
 
+If the form shows `environment` greyed out, choose **Custom claim** and type the name. If that is refused too, use the claim
+`sub` instead, which ends with the environment's name:
+`repo:CaylentDev@373037645/Meta-Factory-CC@1509716152:environment:factory-publish`, or `...:environment:factory-approval` for the
+Reviewer. Never create a policy with neither: any job in that workflow could then use the App.
+
 ### 3. Add the client IDs
 
 Under [repository variables](https://github.com/CaylentDev/Meta-Factory-CC/settings/variables/actions), add each App's
@@ -61,6 +66,12 @@ pull request, and its token can only read. In the repository's **Settings**, und
 active policy that targets only `.github/workflows/merge-check.yml` and allows the event `pull_request_target`. Without it the
 check never reports, and the ruleset in step 4 blocks every merge.
 
+### 3c. Try the sign-ins
+
+Start [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml) from `main`. The
+four **Sign in** jobs must pass, and each prints the claims to compare with its App's policy. The next job then fails at the
+settings, as it should until step 4 is done, and nothing is attacked.
+
 ### 4. Turn on the ruleset (H4), last
 
 Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
@@ -70,8 +81,10 @@ Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), cho
 ### 5. Connect the model (H5), for the live run
 
 In the Claude Console, connect a workload of type GitHub Actions in a workspace with a spending limit. The rule's subject
-prefix is `repo:CaylentDev/Meta-Factory-CC:environment:factory-build`, with the claims `ref` = `refs/heads/main` and
-`event_name` = `push`. Add its IDs as repository variables: `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
+prefix is `repo:CaylentDev@373037645/Meta-Factory-CC@1509716152:environment:factory-build`, with the claims `ref` =
+`refs/heads/main` and `event_name` = `push`. The numbers are the owner's and the repository's IDs, which GitHub
+[puts in the subject](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) of repositories
+created after 15 July 2026. Add its IDs as repository variables: `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
 `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_WORKSPACE_ID`. **This is the step that can cost money.**
 
 ## Checked
