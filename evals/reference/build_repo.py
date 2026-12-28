@@ -1,5 +1,6 @@
 """A scratch copy of this repository in which the sample spec is approved, and recorded agents that write the reference pipeline."""
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -34,10 +35,14 @@ def write(repo, contents: dict[str, str]):
 
 
 def approved_repo(repo: Path) -> str:
-    """Copy the committed files to ``repo``, approve the sample spec there, and return the commit."""
+    """Copy the committed files to ``repo``, without anything a run made for the sample spec, approve that spec, and return the commit."""
     repo.mkdir(parents=True)
     archive = subprocess.run(["git", "-C", str(ROOT), "archive", "HEAD"], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", str(repo)], input=archive, check=True)
+    for made in ("pipelines/claims_enrichment", "evals/claims_enrichment", "tests/unit"):
+        shutil.rmtree(repo / made, ignore_errors=True)
+    for made in [*(repo / "contracts").glob("*.yaml"), repo / CHANGE / "plan.md"]:
+        made.unlink(missing_ok=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     git(repo, "config", "user.name", "t")
     git(repo, "config", "user.email", "t@example.invalid")
