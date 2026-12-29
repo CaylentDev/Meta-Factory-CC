@@ -110,6 +110,18 @@ jobs:
             sudo git -c safe.directory="$PWD" bundle create out/result.bundle "$GITHUB_SHA..refs/factory/result"
           fi
           sudo chown -R "$USER" out
+          # For whoever looks into a halt: every step, every model call's size and cost, and what the agents wrote. Agents wrote some of
+          # this text, so the runner must not read commands in it.
+          quiet=$(openssl rand -hex 16)
+          echo "::stop-commands::$quiet"
+          for f in out/run.json out/gateway.jsonl; do if [ -f "$f" ]; then python -m gates.redact < "$f"; fi; done
+          if [ -f out/halt.json ]; then
+            for f in $(sudo find /var/tmp/run -maxdepth 2 \( -name agent.patch -o -name output.json \) | sort); do
+              name=$(basename "$(dirname "$f")")-$(basename "$f")
+              sudo cat "$f" | python -m gates.redact > "out/$name" && printf '\n== %s\n' "$name" && head -c 200000 "out/$name"
+            done
+          fi
+          printf '\n::%s::\n' "$quiet"
           # The images, for production.yml. There only if staging accepted the change.
           if sudo test -d /var/tmp/run/staging/registry; then sudo tar -cf /tmp/registry.tar -C /var/tmp/run/staging registry && sudo chown "$USER" /tmp/registry.tar; fi
       - if: always()
