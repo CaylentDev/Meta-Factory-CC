@@ -29,6 +29,19 @@ def redact(text: str) -> tuple[str, int]:
     return text, total
 
 
+def kinds(text: str) -> set[str]:
+    """Which kinds of identifier the text holds."""
+    return {kind for kind, pattern, _ in PATTERNS if pattern.search(text)}
+
+
+def kinds_json(value) -> set[str]:
+    """The same for every string in a decoded JSON value, object keys included."""
+    if isinstance(value, str):
+        return kinds(value)
+    items = [*value.keys(), *value.values()] if isinstance(value, dict) else value if isinstance(value, list) else []
+    return set().union(*map(kinds_json, items))
+
+
 def redact_json(value) -> tuple[object, int]:
     """The same for every string in a decoded JSON value, object keys included."""
     if isinstance(value, str):

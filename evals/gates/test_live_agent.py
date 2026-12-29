@@ -16,7 +16,7 @@ from fake_model import FakeModel, text, tool
 
 from gates import run_agent
 from gates.factory import SCHEMA
-from gates.gateway import Gateway, Ledger
+from gates.gateway import MAX_WITHHELD, Gateway, Ledger
 
 P = "pipelines/claims_enrichment"
 
@@ -158,10 +158,20 @@ def test_nothing_the_agent_started_outlives_it(live):
     assert subprocess.run(["pgrep", "-f", "sleep 987654"], capture_output=True).returncode == 1
 
 
-def test_a_withheld_response_fails_the_run(live):
-    result, model, _ = live([[text("member ZZPII-M00042")]])
-    assert len(model.requests) == 1
+def test_a_withheld_write_does_not_happen_and_the_agent_goes_on(live, fixed_space):
+    """The second live run stopped at the Test Author's first made-up identifier."""
+    bad = tool("Write", file_path=f"{fixed_space}/{P}/bad.sql", content="select '942-55-1234'")
+    result, model, patch = live([[bad], [write(f"{fixed_space}/{P}/ok.sql")], [tool("StructuredOutput", **DONE)]], schema=(ROOT / "schemas/author.schema.json").read_text())
+    assert result["status"] == "ok", result
+    assert "ok.sql" in patch and "bad.sql" not in patch
+    sent = json.dumps(model.requests[-1]["messages"])
+    assert "This answer was withheld" in sent and "ssn" in sent and "942-55" not in sent
+
+
+def test_an_agent_that_keeps_spelling_out_identifiers_is_stopped(live):
+    result, model, _ = live([[text("member ZZPII-M00042")]], schema=(ROOT / "schemas/author.schema.json").read_text())
     assert result["status"] == "failed" and "ZZPII" not in str(result)
+    assert len(model.requests) <= MAX_WITHHELD + 1
 
 
 def test_the_confined_process_itself_reaches_the_gateway_and_nothing_else(live, repo, tmp_path):

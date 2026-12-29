@@ -8,7 +8,7 @@ import time
 import pytest
 from fake_model import FakeModel, events, send_events, text, tool
 
-from gates.gateway import Gateway, Ledger, Refused, cost, prepare
+from gates.gateway import MAX_WITHHELD, Gateway, Ledger, Refused, cost, prepare
 from gates.redact import redact
 
 SECRET = "sk-ant-api-test-credential"
@@ -144,12 +144,16 @@ def test_identifiers_never_reach_the_model_or_the_log(serve):
                                    tool("Write", file_path="a", content='x\t"942-55-1234"')])
 def test_a_response_with_an_identifier_is_withheld(serve, block):
     """Identifiers arrive in small pieces and inside JSON strings, so looking at single events would miss them."""
-    model, call, log, spent = serve([[block], [text("fine")]])
+    model, call, log, spent = serve([[block]])
     status, body = call(request())
-    assert "event: error" in body and "withheld" in body and "content_block" not in body
-    assert "942-55" not in body + log() and '"withheld"' in log()
+    assert status == 200 and "withheld" in body and "shaped like: " in body and '"message_stop"' in body
+    assert "942-55" not in body + log() and "ssn" in json.loads(log())["identifiers"]
+    assert ('"name": "Write", "input": {}' in body and '"partial_json": "{}"' in body) == (block["type"] == "tool_use"), "the call must arrive empty"
     assert spent() > 0, "a withheld response still costs money"
-    assert call(request())[0] == 403 and len(model.requests) == 1, "the run must stop, not pay for retries"
+    for _ in range(MAX_WITHHELD - 1):
+        assert "event: error" not in call(request())[1]
+    assert "event: error" in call(request())[1]
+    assert call(request())[0] == 403 and len(model.requests) == MAX_WITHHELD + 1, "the run must stop, not pay for retries"
 
 
 def test_a_response_with_an_identifier_is_withheld_without_streaming(serve):
