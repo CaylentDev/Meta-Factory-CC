@@ -28,7 +28,7 @@ Claude Code's own sandbox hid the gap. A test now checks that layer by itself, a
 
 | Spec | Built | Reason |
 | --- | --- | --- |
-| Gateway redacts in both directions | Requests are redacted. A response with an identifier is **withheld and ends the run** | The API rejects a history that differs from what the model wrote, so an edited response would break the next turn |
+| Gateway redacts in both directions | Requests are redacted. A response with an identifier is **withheld whole**. The agent gets a note in its place, and the sixth one ends the run | The model only sees redacted text, so such a value is made up, usually as test data. An edited response could leave a wrong value in a file without anyone noticing |
 | Test Author may write `evals/**` | Only `evals/<pipeline>/**` | `evals/` also holds the factory's own tests |
 
 ## Limits

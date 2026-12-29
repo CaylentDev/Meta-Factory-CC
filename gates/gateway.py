@@ -6,9 +6,10 @@ It runs as a different user from the agent and holds the credential. For every r
 and request fields, refuses anything that would make the model provider fetch from the network, removes identifiers,
 and stops at the spending cap. The log holds sizes, costs and outcomes, never content.
 
-A response that contains an identifier is withheld, not edited. The agent sends its history back on the next turn, and
-the API rejects history that differs from what the model wrote. Requests were already redacted, so this should not
-happen; if it does, every later request is refused too, so the run stops instead of paying for retries.
+A response that contains an identifier is withheld whole. Requests were already redacted, so the model made the value up,
+as test data for example. The agent gets a note in its place that says why, with the same tools called without arguments:
+those calls fail, nothing is written, and the model can do the step again without the value. After a few of these, every
+later request is refused, so a run that keeps doing it stops instead of paying for more.
 """
 import argparse
 import http.client
@@ -24,11 +25,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from gates.paths import ROOT
-from gates.redact import redact, redact_json
+from gates.redact import kinds, kinds_json, redact, redact_json
 
 MODELS = json.loads((ROOT / "policy/data/models.json").read_text())["models"]
 MAX_BODY = 30_000_000
 PING_SECONDS = 10
+MAX_WITHHELD = 5
 FIELDS = {"model", "messages", "system", "tools", "tool_choice", "max_tokens", "stream", "metadata", "thinking", "output_config",
           "context_management", "stop_sequences", "cache_control"}
 INLINE_SOURCES = {"base64", "text", "content"}
@@ -125,16 +127,30 @@ def ceiling(body: dict, size: int) -> float:
     return (size / 2 * price["cache_write_1h"] + limit * price["output"]) / 1e6
 
 
-def leaks(blocks: list[str]) -> int:
-    """Identifiers in the model's output. Tool arguments are JSON, so look inside the decoded strings as well."""
-    total = 0
+def leaks(blocks: list[str]) -> list[str]:
+    """The kinds of identifier in the model's output. Tool arguments are JSON, so look inside the decoded strings as well."""
+    found = set()
     for text in blocks:
-        total += redact(text)[1]
+        found |= kinds(text)
         try:
-            total += redact_json(json.loads(text))[1]
+            found |= kinds_json(json.loads(text))
         except ValueError:
             pass
-    return total
+    return sorted(found)
+
+
+def stand_in(tools: list[dict], found: list[str], usage: dict, stop: str | None) -> bytes:
+    """The events that replace a withheld response: a note, then each of its tool calls without arguments."""
+    note = (f"[factory gateway] This answer was withheld and nothing in it was carried out, because it spelled out a value shaped like: {', '.join(found)}. "
+            "Such values may not be written out, not even made-up ones. Do the step again without them: take the values from the fixtures while the code runs.")
+    out = []
+    for i, start in enumerate([{"type": "text", "text": ""}, *({"type": "tool_use", "id": t["id"], "name": t["name"], "input": {}} for t in tools)]):
+        delta = {"type": "input_json_delta", "partial_json": "{}"} if i else {"type": "text_delta", "text": note}
+        out += [{"type": "content_block_start", "index": i, "content_block": start}, {"type": "content_block_delta", "index": i, "delta": delta},
+                {"type": "content_block_stop", "index": i}]
+    out += [{"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": usage.get("output_tokens") or 0}},
+            {"type": "message_stop"}]
+    return "".join(f"event: {data['type']}\ndata: {json.dumps(data)}\n\n" for data in out).encode()
 
 
 def read_events(stream, out: queue.Queue):
@@ -157,7 +173,7 @@ class Gateway(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
     def __init__(self, path, *, upstream: str, credential, ledger: Ledger, log):
         self.upstream, self.credential, self.ledger = urlsplit(upstream), Path(credential), ledger
-        self.leaked = False
+        self.withheld, self.leaked = 0, False
         self.log_file, self.log_lock = open(log, "a", encoding="utf-8"), threading.Lock()
         super().__init__(str(path), Handler)
         os.chmod(path, 0o666)  # the agent's user connects; the credential stays on this side
@@ -218,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             if urlsplit(self.path).path != "/v1/messages":
                 raise Refused(404, "path not allowed")
             if self.server.leaked:
-                raise Refused(403, "an earlier response contained an identifier, so this run is over")
+                raise Refused(403, "too many responses contained an identifier, so this run is over")
             size = self.headers.get("content-length", "")
             if not size.isdigit() or int(size) > MAX_BODY:
                 raise Refused(413, "request size missing or too large")
@@ -291,7 +307,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
-        waiting, blocks, usage, finished, stop = [], {}, {}, False, None
+        waiting, blocks, tools, usage, finished, stop = [], {}, [], {}, False, None
         while True:
             try:
                 item = events.get(timeout=PING_SECONDS)
@@ -310,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "content_block_start":
                 blocks[data["index"]] = [json.dumps(data.get("content_block"), ensure_ascii=False)]
                 blocks[data["index"], "delta"] = []
+                if (data.get("content_block") or {}).get("type") == "tool_use":
+                    tools.append(data["content_block"])
             elif kind == "content_block_delta" and data["delta"].get("type") in DELTAS:
                 blocks[data["index"], "delta"].append(data["delta"][DELTAS[data["delta"]["type"]]])
             elif kind == "message_delta":
@@ -319,8 +337,14 @@ class Handler(BaseHTTPRequestHandler):
                 finished = True
         if finished:
             self.account(model, usage, entry)
-        if leaks(["".join(parts) for parts in blocks.values()]):
-            entry["outcome"], self.server.leaked = "withheld", True
+        found = leaks(["".join(parts) for parts in blocks.values()])
+        if found:
+            entry["outcome"], entry["identifiers"] = "withheld", found
+            self.server.withheld += 1
+            if finished and self.server.withheld <= MAX_WITHHELD:
+                self.wfile.write(stand_in(tools, found, usage, stop))
+                return
+            self.server.leaked = True
             problem = "the response contained an identifier and was withheld"
         elif not finished:
             entry["outcome"] = "cut_off"
