@@ -8,6 +8,7 @@ import pytest
 from conftest import run_git
 from factory_fixture import CHANGE, CODE, DONE, GOOD, MEASURE, PLAN, TESTS, WRONG, Factory, doc, finding, review
 
+from gates.publish import commits
 from gates.verdict import Verdict
 
 
@@ -104,14 +105,29 @@ def test_the_test_author_cannot_touch_the_factorys_own_tests(f):
 
 def test_an_unmapped_criterion_halts_at_g1(f):
     f.say("plan", {f"{CHANGE}/plan.md": doc({**PLAN, "criteria": {"AC-01": PLAN["criteria"]["AC-01"]}})})
+    f.spec(limits={"fix_attempts": 0, "model_budget_usd": 25})
     halted(f, "G1", "AC-02 is not mapped")
     assert "plan-review" not in f.stages() and "build" not in f.stages()
 
 
-def test_a_refused_plan_halts(f):
+def test_a_refused_plan_returns_with_the_findings_and_can_be_fixed(f):
+    """The third live run stopped at the first refused plan."""
     f.say("plan-review", {}, review(finding("missing-answer", "minor"), files=[f"{CHANGE}/plan.md"]))
+    f.say("plan", {f"{CHANGE}/plan.md": doc(PLAN, "revised\n")}, attempt=2)
+    f.say("plan-review", {}, review(files=[f"{CHANGE}/plan.md"]), attempt=2)
+    out = f.run()
+    assert out["result"] == "ready", out
+    assert f.stages() == ["tests", "plan", "plan-review", "plan", "plan-review", "build", "code-review"]
+    assert "missing-answer" in f.asked[3][2]["failure.json"].decode() and f.asked[4][2] == {}, "the reviewer must judge afresh"
+    assert [who for who, _ in commits(f.repo, f.head, out["head"], CHANGE)] == ["test-author", "builder", "builder", "builder"]
+
+
+def test_a_plan_that_stays_refused_halts_before_any_build(f):
+    for n in (1, 2, 3, 4, 5):
+        f.say("plan", {f"{CHANGE}/plan.md": doc(PLAN, f"version {n}\n")}, attempt=n)
+        f.say("plan-review", {}, review(finding("missing-answer", "minor"), files=[f"{CHANGE}/plan.md"]), attempt=n)
     halted(f, "G1b", "missing-answer")
-    assert "build" not in f.stages()
+    assert f.stages().count("plan") == 4 and "build" not in f.stages()
 
 
 def test_an_elevated_run_stops_for_a_person(f):

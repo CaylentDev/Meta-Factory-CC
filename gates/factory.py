@@ -2,7 +2,7 @@
 
     python -m gates.factory --repo . --change changes/<id> --base SHA --evidence approval.json --state DIR --adapter replay --recording DIR
 
-    G0 -> tests -> lock -> red -> plan -> G1 -> G1b -> [ build -> G2 -> G3 -> G4 ] -> ready
+    G0 -> tests -> lock -> red -> [ plan -> G1 -> G1b ] -> [ build -> G2 -> G3 -> G4 ] -> ready
                                                          ^------ at most limits.fix_attempts returns
 
 Every step's verdict is appended to DIR/run.json. A halt writes DIR/halt.json for a person. Nothing here loosens a gate
@@ -121,24 +121,31 @@ class Run:
         self.must(testrun.red(self.spec, results))
         self.expected = sorted(results)
 
-        problems = self.write("plan", f"Plan for {self.spec['id']}")
-        if problems:
-            raise Halt("plan", problems)
-        self.must(g1.scope(self.repo, self.head, self.change, self.spec))
-        answer = self.ask("plan-review")[0] if g1.route(self.spec["risk_tier"]) == "agent" else None
-        self.must(g1.reviewed(self.spec, self.change, answer, self.rubric))
+        self.attempts("plan", f"Plan for {self.spec['id']}", self.judge_plan)
         self.planned = self.head
 
+    def judge_plan(self, attempt: int) -> Verdict:
+        """G1, then G1b from a reviewer that has not seen earlier plans or reviews."""
+        verdict = self.gate(g1.scope(self.repo, self.head, self.change, self.spec), attempt)
+        if verdict.passed:
+            answer = self.ask("plan-review", attempt)[0] if g1.route(self.spec["risk_tier"]) == "agent" else None
+            verdict = self.gate(g1.reviewed(self.spec, self.change, answer, self.rubric), attempt)
+        return verdict
+
     def build(self):
+        self.attempts("build", f"Build {self.spec['id']}", self.judge)
+
+    def attempts(self, stage: str, message: str, judge):
+        """Let the Builder write until ``judge`` passes it, telling it each time why the last attempt was refused."""
         failure = None
         for attempt in range(1, self.spec["limits"]["fix_attempts"] + 2):
             inputs = [("failure.json", json.dumps(failure, indent=2).encode())] if failure else []
-            problems = self.write("build", f"Build {self.spec['id']} (attempt {attempt})", attempt, inputs)
-            verdict = Verdict("build", problems, fixable=True) if problems else self.judge(attempt)
+            problems = self.write(stage, f"{message} (attempt {attempt})", attempt, inputs)
+            verdict = Verdict(stage, problems, fixable=True) if problems else judge(attempt)
             if verdict.passed:
                 return
             if not verdict.fixable:
-                raise Halt(verdict.gate, verdict.problems)
+                raise Halt(verdict.gate, verdict.problems, verdict.details.get("needs", "a person to look at this run"))
             failure = {"gate": verdict.gate, "problems": verdict.problems}
         raise Halt(failure["gate"], failure["problems"], f"a person: {attempt} attempts did not pass")
 

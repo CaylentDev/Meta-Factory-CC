@@ -193,7 +193,7 @@ def test_a_run_that_does_not_add_up_is_not_published(ran, fault):
     elif fault == "no record":
         (ran.state / "staging/release.json").unlink()
     elif fault == "extra commits":
-        for n in range(publish.MAX_BUILDS):
+        for n in range(publish.MAX_TRIES):
             tree = run_git(ran.repo, "rev-parse", f"{ran.done}^{{tree}}").strip()
             ran.done = run_git(ran.repo, "commit-tree", tree, "-p", ran.done, "-m", str(n)).strip()
         run["head"] = ran.done

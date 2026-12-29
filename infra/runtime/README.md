@@ -15,8 +15,9 @@ The factory owns this folder. Pipelines import it and cannot change it.
   on Iceberg tables in staging.
 - Set `partitioned_by=['day(<column>)']`. DuckDB files ignore it with a warning.
 - dbt turns the schema `marts` into `main_marts` unless the project overrides `generate_schema_name`.
+- The incremental strategy `merge` with a `unique_key` is known to work on both. Deleting in a pre-hook has not been tried on Iceberg.
 - `keyed_hash(text)` is an HMAC-SHA256 whose key never appears in SQL. Use it for anything derived from an identifier.
-- Runs happen one at a time. Different days can run in any order, and any day can run again.
+- Runs happen one at a time: `infra/image/dagster.yaml` sets `max_concurrent_runs: 1`, and backfills obey it. Different days can run in any order, and any day can run again.
 
 There is no image to write and no package to add: `infra/image/Dockerfile` builds every pipeline.
 
