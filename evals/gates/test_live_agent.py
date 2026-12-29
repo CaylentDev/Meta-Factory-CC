@@ -3,6 +3,7 @@
 This closes the half of AC-04 that a unit test cannot: whether Claude Code itself blocks a write when the hook crashes,
 hangs or is missing. It also shows the layers of AC-03 and AC-06 working together.
 """
+import json
 import os
 import pwd
 import shutil
@@ -14,6 +15,7 @@ from conftest import CHANGE, ROOT, run_git
 from fake_model import FakeModel, text, tool
 
 from gates import run_agent
+from gates.factory import SCHEMA
 from gates.gateway import Gateway, Ledger
 
 P = "pipelines/claims_enrichment"
@@ -51,6 +53,7 @@ def live(repo, tmp_path):
         (door / "gw.sock").unlink()
         patch = tmp_path / "out/agent.patch"
         return result, model, patch.read_text() if patch.exists() else ""
+    go.said = lambda: json.loads((tmp_path / "out/output.json").read_text())
     return go
 
 
@@ -59,6 +62,19 @@ def test_an_allowed_change_comes_back_as_a_patch(live):
     assert result["status"] == "ok", result
     assert f"b/{P}/new.sql" in patch
     assert model.requests[0]["model"] == "claude-sonnet-5-6" and "You plan and implement one approved spec" in str(model.requests[0]["system"])
+
+
+DONE = {"status": "done", "message": "written"}
+REVIEWED = {"files_reviewed": ["a.py"], "summary": "fine", "findings": []}
+
+
+@pytest.mark.parametrize("stage,answer", [("tests", DONE), ("plan", DONE), ("build", DONE), ("plan-review", REVIEWED), ("code-review", REVIEWED)])
+def test_every_stage_starts_and_answers_in_its_own_schema(live, stage, answer):
+    """The first live run stopped here: Claude Code refused the schema, and no other test passed it one."""
+    schema = (ROOT / f"schemas/{SCHEMA[stage]}.schema.json").read_text()
+    result, model, _ = live([[tool("StructuredOutput", **answer)], [text("done")]], stage=stage, schema=schema)
+    assert result["status"] == "ok", result
+    assert live.said()["structured"] == answer
 
 
 def write(path):

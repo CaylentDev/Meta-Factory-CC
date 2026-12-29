@@ -62,6 +62,8 @@ class Run:
         result = self.agent(stage=stage, base=self.head, out=out, attempt=attempt, inputs=list(inputs), schema=schema)
         self.record(f"agent:{stage}", result["status"], attempt=attempt, reason=result.get("reason"))
         if result["status"] != "ok":
+            # For the workflow's log. The issue that a halt opens names the step only, not what an agent or its tools said.
+            print(f"{stage} agent, attempt {attempt}: {json.dumps(result.get('reason'))}", file=sys.stderr)
             return None, b""
         said = json.loads((out / "output.json").read_text()).get("structured")
         patch = out / "agent.patch"

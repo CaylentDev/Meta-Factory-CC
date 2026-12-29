@@ -44,12 +44,17 @@ def definition(name: str) -> dict:
     return {**meta, "prompt": found[2].strip()}
 
 
+def plain_schema(text: str) -> str:
+    """The schema without its own address. Claude Code tries to look up ``$schema`` and refuses to start."""
+    return json.dumps({k: v for k, v in json.loads(text).items() if k not in ("$schema", "$id")})
+
+
 def command(agent: dict, prompt: str, schema: str | None) -> list[str]:
     tools = agent["tools"].replace(" ", "")
     run = ["claude", "-p", prompt, "--output-format", "json", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
            "--disable-slash-commands", "--permission-mode", "acceptEdits", "--tools", tools, "--model", agent["model"], "--effort", agent["effort"],
            "--append-system-prompt", agent["prompt"]]
-    return run + (["--json-schema", schema] if schema else [])
+    return run + (["--json-schema", plain_schema(schema)] if schema else [])
 
 
 def run_claude(space: Path, stage: str, writable: list[str], prompt: str, *, socket, managed, hide, schema, timeout) -> dict:
@@ -78,7 +83,9 @@ def run_claude(space: Path, stage: str, writable: list[str], prompt: str, *, soc
         said = json.loads(run.stdout)
     except ValueError:
         raise AgentFailed(f"exit code {run.returncode}, no result: {redact(run.stderr[-500:])[0]}") from None
-    if run.returncode or said.get("is_error") or said.get("subtype") != "success" or said.get("stop_reason") not in (None, "end_turn"):
+    # With a schema, the answer is the arguments of a last tool call.
+    ends = (None, "end_turn", "tool_use") if schema else (None, "end_turn")
+    if run.returncode or said.get("is_error") or said.get("subtype") != "success" or said.get("stop_reason") not in ends:
         raise AgentFailed(f"exit code {run.returncode}, {said.get('subtype')}, {said.get('stop_reason')}: {redact(str(said.get('result'))[:500])[0]}")
     if schema and not isinstance(said.get("structured_output"), dict):
         raise AgentFailed("no structured output")
