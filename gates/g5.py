@@ -42,8 +42,9 @@ def provenance(head: str, seen: dict) -> list[str]:
 def network(seen: dict) -> list[str]:
     """AC-13. Each value is a string of tries: R reached the production store, x did not."""
     problems = []
-    if not re.fullmatch("R{5,}", seen.get("control", "")):
-        problems.append("a production pod could not reach the production store, so the network test proves nothing")
+    # A new pod's first tries can fail while the cluster sets up its network. From its first success on it may lose none.
+    if not re.fullmatch("x*R{5,}", seen.get("control", "")):
+        problems.append(f"a production pod could not reach the production store, so the network test proves nothing: {seen.get('control')!r}")
     probes = seen.get("staging") or []
     if len(probes) < 3 or not all(re.fullmatch("x{5,}", p) for p in probes):
         problems.append(f"new staging pods reached the production store, or were not tested: {probes}")
@@ -51,8 +52,8 @@ def network(seen: dict) -> list[str]:
     # reached the new one, all while staging was still trying. One lost try is not a restart, and does not undo one.
     if not re.fullmatch("x{20,}", seen.get("restart", "")):
         problems.append(f"staging reached a production pod as it started, or this was not tested: {seen.get('restart')!r}")
-    if not re.fullmatch("R[Rx]*x{3,}[Rx]*R{5,}", seen.get("restart_control", "")) or not seen.get("restart_covered"):
-        problems.append("the production store was not seen to restart while staging was trying, so that test proves nothing")
+    if not re.fullmatch("x*R[Rx]*x{3,}[Rx]*R{5,}", seen.get("restart_control", "")) or not seen.get("restart_covered"):
+        problems.append(f"the production store was not seen to restart while staging was trying, so that test proves nothing: {seen.get('restart_control')!r}")
     return problems
 
 

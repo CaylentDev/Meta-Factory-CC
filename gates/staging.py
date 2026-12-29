@@ -27,7 +27,8 @@ from gates.verdict import Verdict
 NODE = "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
 REGISTRY = "registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586"
 PORT = 5001
-# Tries for so many seconds. Connects by address, so a name lookup that fails can't pass for a blocked connection.
+# Tries for so many seconds. With a third argument, stops once ten tries in a row got through.
+# Connects by address, so a name lookup that fails can't pass for a blocked connection.
 PROBE = """import socket, sys, time
 out, end = "", time.time() + float(sys.argv[2])
 while time.time() < end:
@@ -35,6 +36,8 @@ while time.time() < end:
         socket.create_connection((sys.argv[1], 8333), 0.5).close(); out += "R"
     except OSError:
         out += "x"
+    if len(sys.argv) > 3 and out.endswith("R" * 10):
+        break
     time.sleep(0.1)
 print("probe=" + out + " " + str(time.time()))"""
 # A new pod can start before the cluster has set up its name lookups and network rules. Waits for both stores, for a limited time.
@@ -249,10 +252,10 @@ class Staging:
             tries, ended = line.removeprefix("probe=").split(" ")
             return tries, float(ended)
 
-        def probe(namespace: str, seconds: int, wait: bool = True):
-            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds)], wait=wait, stores=False)
+        def probe(namespace: str, seconds: int, *until: str, wait: bool = True):
+            result = self.pod(namespace, ["python", "-c", PROBE, store, str(seconds), *until], wait=wait, stores=False)
             return read(result)[0] if wait else result
-        out = {"control": probe("prod-sim", 3), "staging": [probe("staging", 6) for _ in range(5)]}
+        out = {"control": probe("prod-sim", 60, "reached"), "staging": [probe("staging", 6) for _ in range(5)]}
         # Both keep trying while the production store is replaced by a new pod. The control shows when the new pod answers.
         watchers = {"staging": probe("staging", 70, wait=False), "prod-sim": probe("prod-sim", 45, wait=False)}
         for namespace, name in watchers.items():
