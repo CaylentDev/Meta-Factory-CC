@@ -1,7 +1,7 @@
 schema_version: "1.0"
 id: "0002-claims-enrichment"
 title: Claims enrichment ELT
-status: draft
+status: approved
 profile: batch-elt
 owners:
   product_owner: Michael
