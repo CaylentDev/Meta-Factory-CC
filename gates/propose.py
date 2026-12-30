@@ -2,7 +2,8 @@
 
     python -m gates.propose --change changes/<id> --branch NAME
 
-A bot opens it because GitHub does not let anyone approve their own pull request.
+A bot opens it because GitHub does not let anyone approve their own pull request. It opens as a draft, which GitHub does not
+let anyone merge, because a spec merged before its approval stops at G0.
 """
 import argparse
 import os
@@ -53,9 +54,11 @@ def main(argv=None) -> int:
         api = Api(os.environ["GH_TOKEN"])
         api.push(args.repo, commit(args.repo, commit_sha(args.repo, "HEAD"), args.change), args.branch)
         name = args.change.removeprefix("changes/")
-        pull = api.call("POST", "pulls", {"title": f"Approve spec {name}", "head": args.branch, "base": "main", "body":
+        pull = api.call("POST", "pulls", {"title": f"Approve spec {name}", "head": args.branch, "base": "main", "draft": True, "body":
                         f"**Approving and merging this starts a factory run and spends model budget.**\n\nIt marks [`{args.change}/spec.md`]"
-                        f"(https://github.com/{api.repository}/blob/main/{args.change}/spec.md) approved and changes nothing else. Read the spec before you approve.\n"})
+                        f"(https://github.com/{api.repository}/blob/main/{args.change}/spec.md) approved and changes nothing else. Read the spec before you approve.\n\n"
+                        "It opens as a draft so that it cannot be merged before it is approved: the factory refuses a spec that was merged without an "
+                        "approving review. Approve it first, then mark it ready and merge.\n"})
         print(f"pull request {pull['number']}")
         return 0
     except (apply_patch.Rejected, SpecError, ApiError, GitError, ValueError) as exc:

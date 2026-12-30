@@ -281,6 +281,19 @@ def test_a_proposal_changes_only_the_status(repo):
         propose.commit(repo, made, CHANGE)
 
 
+def test_a_proposal_cannot_be_merged_before_it_is_approved(monkeypatch):
+    """Two factory runs were wasted on specs merged without an approving review. GitHub does not merge a draft."""
+    calls = []
+    monkeypatch.setenv("GH_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "CaylentDev/Meta-Factory-CC")
+    monkeypatch.setattr(propose, "commit", lambda *a: "c" * 40)
+    monkeypatch.setattr(propose, "commit_sha", lambda *a: "b" * 40)
+    monkeypatch.setattr(propose.Api, "push", lambda *a: None)
+    monkeypatch.setattr(propose.Api, "call", lambda self, method, path, body=None: calls.append((path, body)) or {"number": 1})
+    assert propose.main(["--change", CHANGE, "--branch", "spec/run-1"]) == 0
+    assert calls[0][0] == "pulls" and calls[0][1]["draft"] is True
+
+
 # The control proof ------------------------------------------------------------------------------------------------
 
 RULESET = json.loads((ROOT / ".github/rulesets/main.json").read_text())

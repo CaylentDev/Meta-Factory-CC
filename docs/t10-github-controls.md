@@ -4,7 +4,7 @@ Nothing here has run on GitHub yet. It needs the setup below, which only the org
 
 | Workflow | Starts | Does |
 | --- | --- | --- |
-| `propose-spec.yml` | By hand | Opens a pull request, as the builder bot, that marks a draft spec approved. Merging it is G0 |
+| `propose-spec.yml` | By hand | Opens a pull request, as the builder bot, that marks a draft spec approved. The pull request is a draft, so it cannot be merged by mistake before the approving review. Merging it is G0 |
 | `factory-run.yml` | An approved spec lands on `main` | Runs G0 to G5, then opens a pull request, or an issue saying why it stopped |
 | `merge-check.yml` | Every pull request | Refuses pipeline code unless a factory run accepted that exact commit |
 | `prove-controls.yml` | By hand | Attacks the repository as each App, and passes only if GitHub refuses |
