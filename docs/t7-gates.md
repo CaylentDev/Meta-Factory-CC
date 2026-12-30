@@ -7,14 +7,14 @@ branch and pushes nothing: the result is a commit, and the workflow (T10) decide
 | --- | --- | --- |
 | **G0** `g0.py` | Schema and OPA pass, a code owner approved this exact version, and every flagged concern has its policy owner's approval | Halt, before any agent runs |
 | **Red** `testrun.py` | Every criterion has a test, all tests can run, and each criterion has one that fails with nothing built | Halt |
-| **G1** `g1.py` | The plan stays in the allowed paths, answers the five design questions, and maps every criterion to a test that exists and carries its number | Halt |
-| **G1b** `g1.py` | Standard tier: the reviewer agent finds no blocker. Any other tier: never, a person must review | Halt |
+| **G1** `g1.py` | The plan stays in the allowed paths, answers the five design questions, and maps every criterion to a test that exists and carries its number | Back to the Builder |
+| **G1b** `g1.py` | Standard tier: the reviewer agent finds no blocker. Any other tier: never, a person must review | Back to the Builder. Any other tier: halt |
 | **G2** `testrun.py` | The same tests as at the lock, no fewer, all pass. Skipped is not passed | Back to the Builder |
 | **G3** `testrun.py` | Every number in the spec's `evals` was measured and meets its threshold | Back to the Builder |
 | **G4** `static_checks.py`, `review.py` | No credential, identifier, unpinned base image or reference to the tests; then no blocker from the reviewer agent | Back to the Builder |
 
 - The lock hashes are checked again before G3, before G4 and before G5. A change there halts the run.
-- A failed gate returns to the Builder at most `limits.fix_attempts` times, with the reasons in `.factory/failure.json`.
+- A failed gate returns to the Builder at most `limits.fix_attempts` times for the plan and again for the build, with the reasons in `.factory/failure.json`.
 - A malformed review, an agent that says it is blocked, and any unforeseen error halt the run.
 - `run.json` records every step. `halt.json` says what stopped it and what a person must do.
 

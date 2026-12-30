@@ -2,7 +2,7 @@
 schema_version: "1.0"
 id: "0002-claims-enrichment"
 title: Claims enrichment ELT
-status: approved
+status: draft
 profile: batch-elt
 owners:
   product_owner: Michael
@@ -74,8 +74,6 @@ acceptance_criteria:
 
 # Spec: claims enrichment ELT
 
-Status: **draft**. Approving this file is gate G0 and starts the live run (plan task T12), so it waits until then.
-
 ## What it does
 
 Reads synthetic claims, providers and diagnosis codes from Iceberg `raw` tables. It validates and joins them by daily
@@ -105,6 +103,18 @@ partition and publishes one clean table and one quarantine table.
 
 A row with no `service_date` is quarantined under its `submitted_date` partition.
 
+## Settled questions
+
+- Every raw row has a `submitted_date`. A row without one does not occur.
+- If a correction is itself invalid, it is quarantined and the mart keeps the latest valid version.
+- If two valid versions of a claim have the same `submitted_date`, either may win, as long as every run picks the same one.
+- "Is counted" in AC-03 means that the claim stays in the mart and counts in `provider_match_rate`. No other metric is needed.
+- The first partition is 2026-01-01. One daily schedule is enough to start runs.
+
 ## Out of scope
 
-Real claims, payment rules, fraud scoring, and any model training.
+- Claims with a `service_date` before 2026-01-01 or in the future. None are delivered, and the pipeline need not look for them.
+- Changes to the reference tables after the claims that use them. Both are complete before the first claim arrives. If one is ever
+  corrected, a person reruns the affected days.
+- Personal data inside `claim_id` or `provider_id`. Both are plain codes.
+- Real claims, payment rules, fraud scoring, and any model training.

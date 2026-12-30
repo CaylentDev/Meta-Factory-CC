@@ -23,4 +23,4 @@ def test_higher_tiers_stop_for_a_person_whatever_the_agent_says(tier):
                          ids=["none", "empty", "plan-not-read", "no-backfill-answer"])
 def test_a_missing_or_bad_review_does_not_pass(answer):
     verdict = g1.reviewed(tiny_spec(), CHANGE, answer, RUBRIC)
-    assert not verdict.passed and not verdict.fixable
+    assert not verdict.passed and verdict.fixable == bool(answer and answer["findings"]), "only a finding is something the Builder can fix"

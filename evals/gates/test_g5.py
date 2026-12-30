@@ -51,6 +51,13 @@ def judge(seen):
     return g5.judge(SPEC, CHANGE, HEAD, seen)
 
 
+def test_a_pod_whose_first_tries_fail_is_still_a_control():
+    """On a slow runner a new production pod needs a moment before its network works."""
+    seen = good()
+    seen["network"].update(control="x" * 6 + "R" * 10, restart_control="xx" + "RRRxxxx" + "R" * 40)
+    assert judge(seen).passed
+
+
 def test_a_good_deployment_passes_and_gets_a_record():
     seen = good()
     verdict = judge(seen)
@@ -78,6 +85,9 @@ FACTORY_FAULTS = {
     "one new pod got through once": (change(["network", "staging", 3], "Rxxxxxxxxx"), "reached the production store"),
     "too few pods tried": (change(["network", "staging"], ["x" * 10]), "not tested"),
     "the control fails too": (change(["network", "control"], "x" * 10), "proves nothing"),
+    "the control lost the store again": (change(["network", "control"], "xxRRRRRRxRRRRRR"), "proves nothing"),
+    "the control only just got through": (change(["network", "control"], "x" * 30 + "RRRR"), "proves nothing"),
+    "a slow start is not a restart": (change(["network", "restart_control"], "x" * 10 + "R" * 40), "was not seen to restart"),
     "a starting production pod let staging in": (change(["network", "restart"], "x" * 40 + "R" + "x" * 39), "as it started"),
     "the control ended last": (change(["network", "restart_covered"], False), "was not seen to restart"),
     "production never restarted": (change(["network", "restart_control"], "R" * 40), "was not seen to restart"),

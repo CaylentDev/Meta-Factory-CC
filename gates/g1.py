@@ -31,7 +31,7 @@ def criterion_of(test: str) -> str | None:
 
 
 def scope(repo, rev: str, change: str, spec: dict) -> Verdict:
-    verdict = Verdict("G1")
+    verdict = Verdict("G1", fixable=True)
     say = verdict.problems.append
     try:
         plan = load_yaml(frontmatter(git(repo, "show", f"{rev}:{change}/plan.md").decode()))
@@ -80,6 +80,4 @@ def reviewed(spec: dict, change: str, answer, rubric: dict) -> Verdict:
     """G1b. ``answer`` is the reviewer agent's structured message, or None if none was asked."""
     if route(spec["risk_tier"]) == "person":
         return Verdict("G1b", [f"a person must review this plan, because its risk tier is {spec['risk_tier']}"], details={"needs": "plan approval"})
-    verdict = review.judge("G1b", answer, rubric, {f"{change}/plan.md"})
-    verdict.fixable = False  # a refused plan goes to a person, not to another attempt
-    return verdict
+    return review.judge("G1b", answer, rubric, {f"{change}/plan.md"})

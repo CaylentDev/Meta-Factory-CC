@@ -20,7 +20,7 @@ from gates.redact import redact
 
 CONTEXT = "factory/accepted"
 LABEL = "needs-human"
-MAX_BUILDS = 4  # the first attempt and the three returns a spec can allow at most
+MAX_TRIES = 4  # the first attempt and the three returns a spec can allow at most, for the plan and for the build
 
 
 class Refused(ValueError):
@@ -28,12 +28,15 @@ class Refused(ValueError):
 
 
 def commits(repo, base: str, head: str, change: str) -> list[tuple[str, str]]:
-    """[(who, commit)] from base to head: tests, then the plan, then one or more builds, each within its own paths."""
+    """[(who, commit)] from base to head: tests, then the plan and its revisions, then the builds, each within its own paths."""
     shas = git(repo, "rev-list", "--reverse", "--topo-order", f"{base}..{head}").decode().split()
-    if not 3 <= len(shas) <= 2 + MAX_BUILDS:
-        raise Refused(f"{len(shas)} commits, where a run makes one for tests, one for the plan and one for each build")
-    out, parent = [], base
-    for sha, mode in zip(shas, ["tests", "plan"] + ["build"] * len(shas)):
+    if not 3 <= len(shas) <= 1 + 2 * MAX_TRIES:
+        raise Refused(f"{len(shas)} commits, where a run makes one for tests, then one for each plan and each build")
+    out, parent, modes = [], base, []
+    for sha in shas:
+        only_plan = git(repo, "diff", "--name-only", "--no-renames", "-z", parent, sha) == f"{change}/plan.md\0".encode()
+        mode = "tests" if not modes else "plan" if len(modes) == 1 or (only_plan and "build" not in modes) else "build"
+        modes.append(mode)
         if git(repo, "rev-list", "--parents", "-n1", sha).decode().split() != [sha, parent]:
             raise Refused(f"{sha} does not follow {parent} directly")
         allowed, protected = apply_patch.scope(repo, parent, mode, change)
@@ -42,6 +45,8 @@ def commits(repo, base: str, head: str, change: str) -> list[tuple[str, str]]:
             raise Refused(f"{mode} commit {sha}: {'; '.join(problems[:5])}")
         out.append(("test-author" if mode == "tests" else "builder", sha))
         parent = sha
+    if not 1 <= modes.count("build") <= MAX_TRIES or modes.count("plan") > MAX_TRIES:
+        raise Refused(f"{modes.count('plan')} plans and {modes.count('build')} builds, where a run makes one to {MAX_TRIES} of each")
     return out
 
 

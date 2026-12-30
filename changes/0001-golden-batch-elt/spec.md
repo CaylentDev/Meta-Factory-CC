@@ -143,7 +143,7 @@ tokens are bound to one workflow file on one branch.
 | **Production** | Person (release manager) | GitHub environment approval, then shadow run, then promote |
 
 **Fix loop.** A failure in G2, G3, G4 or G5 returns to the Builder with the failure report, at most three times and
-within the model budget. After that the run halts.
+within the model budget. After that the run halts. A plan that G1 or G1b refuses goes back the same way, with its own count.
 
 **When a locked test is wrong.** The Builder cannot fix it and neither can the run. It halts, and a person amends the
 spec, which starts a new version. This is slower than letting an agent arbitrate, and it keeps the lock absolute.
