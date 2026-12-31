@@ -2,8 +2,8 @@
   "organization": "CaylentDev",
   "repository": "CaylentDev/Meta-Factory-CC",
   "apps": {
-    "test-author": {"slug": "caylentdev-factory-test-author", "variable": "TEST_AUTHOR_CLIENT_ID", "permissions": {"contents": "write", "pull_requests": "write"}},
-    "builder": {"slug": "caylentdev-factory-builder", "variable": "BUILDER_CLIENT_ID", "permissions": {"contents": "write", "pull_requests": "write"}},
+    "test-author": {"slug": "caylentdev-factory-test-author", "user_id": 373752689, "variable": "TEST_AUTHOR_CLIENT_ID", "permissions": {"contents": "write", "pull_requests": "write"}},
+    "builder": {"slug": "caylentdev-factory-builder", "user_id": 373752878, "variable": "BUILDER_CLIENT_ID", "permissions": {"contents": "write", "pull_requests": "write"}},
     "deployer": {"slug": "caylentdev-factory-deployer", "variable": "DEPLOYER_CLIENT_ID", "permissions": {"contents": "read", "deployments": "write"}},
     "reviewer": {"slug": "caylentdev-factory-reviewer", "variable": "REVIEWER_CLIENT_ID", "permissions": {"contents": "read", "pull_requests": "read"}}
   },

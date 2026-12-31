@@ -9,6 +9,8 @@ from gates import controls, publish, release
 from gates.github import IDENTITIES, Api, ApiError, bot
 from gates.merge_check import RECORDER
 
+PERMISSIONS_STEP = "The App holds exactly its listed permissions"
+
 
 class NotShown(Exception):
     """GitHub does not show what the check needs to see."""
@@ -72,17 +74,13 @@ def live_run(api):
 
 
 def app_permissions(api):
-    problems = []
-    for name, app in IDENTITIES["apps"].items():
-        found = api.call("GET", f"/apps/{app['slug']}")
-        # GitHub adds metadata: read to every App.
-        held = {k: v for k, v in found["permissions"].items() if (k, v) != ("metadata", "read")}
-        if held != app["permissions"]:
-            problems.append(f"{name} holds {held}, not {app['permissions']}")
-        if (found.get("owner") or {}).get("login") != IDENTITIES["organization"]:
-            problems.append(f"{name} belongs to someone else")
-    require(not problems, "; ".join(problems))
-    return "each App holds exactly its listed permissions", []
+    """GitHub shows an App's permissions only to the App itself, so each App compared its own in this run."""
+    run = latest(api, "prove-controls.yml")
+    jobs = {j["name"]: j.get("steps") or [] for j in api.call("GET", f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]}
+    for app in IDENTITIES["apps"]:
+        done = [s["conclusion"] for s in jobs.get(f"Attack as {app}", []) if s["name"] == PERMISSIONS_STEP]
+        require(done == ["success"], f"{app} was not shown to hold exactly its listed permissions")
+    return f"each App holds exactly its listed permissions, at commit {run['head_sha']}", [run["html_url"]]
 
 
 PROBES = {f.__name__: f for f in (ruleset, attacks, production_gate, release_history, live_run, app_permissions)}

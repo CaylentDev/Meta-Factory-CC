@@ -271,7 +271,7 @@ checks:
   - id: AC-20.L.neg.1
     expected: An extra App permission, a stored secret, an unpinned action, or an App beside an agent is noticed
     tests: [test_report.py::test_an_app_with_another_permission_is_not, test_github_controls.py::test_no_workflow_uses_a_stored_secret_or_an_unpinned_action, test_github_controls.py::test_agents_never_share_a_job_with_an_app]
-    cases: 5
+    cases: 7
   - id: AC-20.G.pos.1
     expected: The four registered Apps hold exactly the permissions in policy/data/identities.json
     probe: app_permissions

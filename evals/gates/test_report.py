@@ -1,5 +1,4 @@
 """AC-18: the report cannot say pass for something that was not shown. Also the live checks of AC-19 and AC-20, on a GitHub in memory."""
-import copy
 import json
 from collections import Counter
 
@@ -8,7 +7,7 @@ import yaml
 from conftest import ROOT
 from test_github_controls import GOOD, OWNER, Hub
 
-from gates import github, live, specdoc, verify
+from gates import controls, github, live, specdoc, verify
 
 LISTED = yaml.safe_load((ROOT / "evals/checks.yaml").read_text())
 FAULTS = yaml.safe_load((ROOT / "evals/faults.yaml").read_text())["faults"]
@@ -166,19 +165,34 @@ def test_a_run_with_a_human_step_is_not(fault):
     assert live.probe("live_run", Hub(seen))[0] == "fail"
 
 
-def apps():
-    return {f"GET /apps/{a['slug']}": {"owner": {"login": "CaylentDev"}, "permissions": {**a["permissions"], "metadata": "read"}} for a in github.IDENTITIES["apps"].values()}
+def installed(app, **change):
+    a = github.IDENTITIES["apps"][app]
+    return Hub({"GET installation?client_id=Iv1": {"app_slug": a["slug"], "account": {"login": "CaylentDev"}, "permissions": {**a["permissions"], "metadata": "read"}, **change}})
 
 
 def test_apps_with_exactly_their_permissions_are_accepted():
-    assert live.probe("app_permissions", Hub(apps()))[0] == "pass"
+    assert not any(controls.permissions(installed(app), app, "Iv1") for app in github.IDENTITIES["apps"])
 
 
-@pytest.mark.parametrize("change", [{"permissions": {"contents": "read", "pull_requests": "write"}}, {"permissions": {"contents": "read"}}, {"owner": {"login": "x"}}])
+@pytest.mark.parametrize("change", [{"permissions": {"contents": "read", "pull_requests": "write"}}, {"permissions": {"contents": "read"}},
+                                    {"permissions": {"contents": "read", "pull_requests": "read", "issues": "write"}}, {"account": {"login": "x"}}, {"app_slug": "x"}])
 def test_an_app_with_another_permission_is_not(change):
-    seen = apps()
-    seen["GET /apps/caylentdev-factory-reviewer"].update(copy.deepcopy(change))
-    assert live.probe("app_permissions", Hub(seen))[0] == "fail"
+    assert controls.permissions(installed("reviewer", **change), "reviewer", "Iv1")
+
+
+@pytest.mark.parametrize("fault", [None, "one failed", "one was not asked", "no steps"])
+def test_every_app_must_have_shown_its_permissions(fault):
+    jobs = [{"name": f"Attack as {a}", "conclusion": "success", "steps": [{"name": live.PERMISSIONS_STEP, "conclusion": "success"}]} for a in github.IDENTITIES["apps"]]
+    if fault == "one failed":
+        jobs[0]["steps"][0]["conclusion"] = "failure"
+    elif fault == "one was not asked":
+        jobs.pop()
+    elif fault == "no steps":
+        jobs[0]["steps"] = []
+    seen = {RUNS.format("prove-controls.yml"): {"workflow_runs": [RUN]}, "GET actions/runs/9/jobs?per_page=100": {"jobs": jobs}}
+    assert live.probe("app_permissions", Hub(seen))[0] == ("fail" if fault else "pass")
+    attack = yaml.safe_load((ROOT / ".github/workflows/prove-controls.yml").read_text())["jobs"]["attack"]
+    assert [s for s in attack["steps"] if s.get("name") == live.PERMISSIONS_STEP and "continue-on-error" not in s]
 
 
 def test_the_other_live_checks_read_what_the_workflows_left(monkeypatch):

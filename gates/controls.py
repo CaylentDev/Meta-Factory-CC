@@ -5,6 +5,7 @@
     python -m gates.controls probe                     open a pull request to attack, as the builder; prints pull=N
     python -m gates.controls attack --pull N           as the App whose token is in GH_TOKEN: approve, merge, push to main
     python -m gates.controls clean --pull N            close it and delete its branch
+    python -m gates.controls permissions --app NAME    the App holds exactly its permissions in policy/data/identities.json
 
 Every attack is expected to be refused. One that succeeds is reported and fails the job. The push attack would add an empty
 commit to main, so even a success changes no file.
@@ -17,7 +18,7 @@ import sys
 import urllib.parse
 
 from gates import model_token
-from gates.github import Api, ApiError
+from gates.github import IDENTITIES, Api, ApiError
 from gates.paths import ROOT
 
 BRANCH = "probe/run-{}"
@@ -41,12 +42,27 @@ def differences(wanted: dict, live: list[dict]) -> list[str]:
     return problems
 
 
+def identity() -> str:
+    """This job's identity, in the form that GitHub accepts from an App. Never print it: it could be exchanged for a token."""
+    audience = urllib.parse.quote("https://github.com/login/oauth", safe="")
+    return model_token.ask(f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={audience}",
+                           {"authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"})["value"]
+
+
+def permissions(api, app: str, client_id: str) -> list[str]:
+    """How the App's installation differs from the listed one. ``api`` carries the job's identity, which GitHub accepts as the App."""
+    wanted, found = IDENTITIES["apps"][app], api.call("GET", f"installation?client_id={urllib.parse.quote(client_id, safe='')}")
+    # GitHub adds metadata: read to every App.
+    held = {k: v for k, v in found["permissions"].items() if (k, v) != ("metadata", "read")}
+    problems = [] if held == wanted["permissions"] else [f"{app} holds {held}, not {wanted['permissions']}"]
+    if (found["app_slug"], found["account"]["login"]) != (wanted["slug"], IDENTITIES["organization"]):
+        problems.append(f"{app} is {found['app_slug']}, installed for {found['account']['login']}")
+    return problems
+
+
 def claims() -> dict:
     """The claims that trust policies compare. Nothing else is returned: the identity itself could be exchanged."""
-    audience = urllib.parse.quote("https://github.com/login/oauth", safe="")
-    identity = model_token.ask(f"{os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']}&audience={audience}",
-                               {"authorization": f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"})["value"]
-    body = identity.split(".")[1]
+    body = identity().split(".")[1]
     said = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
     return {name: said.get(name) for name in CLAIMS}
 
@@ -101,12 +117,17 @@ def held(results: dict[str, str]) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["claims", "settings", "probe", "attack", "clean"])
+    ap.add_argument("action", choices=["claims", "settings", "probe", "attack", "clean", "permissions"])
+    ap.add_argument("--app", choices=list(IDENTITIES["apps"]))
     ap.add_argument("--pull", type=int)
     args = ap.parse_args(argv)
     if args.action == "claims":
         print(json.dumps(claims(), indent=2))
         return 0
+    if args.action == "permissions":
+        problems = permissions(Api(identity()), args.app, os.environ["CLIENT_ID"])
+        print("\n".join(problems) or f"{args.app} holds exactly its listed permissions")
+        return 1 if problems else 0
     api = Api(os.environ["GH_TOKEN"])
     if args.action == "settings":
         problems = settings(api)

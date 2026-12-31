@@ -85,10 +85,10 @@ def gate(api) -> list[str]:
 
 
 def approved(api, run: int) -> str:
-    """The release manager who approved this run."""
+    """The release manager who approved this run. GitHub ignores case in the names of environments."""
     for said in api.call("GET", f"actions/runs/{run}/approvals"):
         who = (said.get("user") or {}).get("login")
-        if said["state"] == "approved" and who in PEOPLE["release_managers"] and ENVIRONMENT in [e["name"] for e in said["environments"]]:
+        if said["state"] == "approved" and who in PEOPLE["release_managers"] and ENVIRONMENT in [e["name"].lower() for e in said["environments"]]:
             return who
     raise NoRelease("no release manager approved this run")
 

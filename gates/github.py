@@ -52,5 +52,11 @@ class Api:
             env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{server}/.extraheader", "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}"})
 
 
+def author(app: str) -> tuple[str, str]:
+    """(name, email) for an App's commits. GitHub credits a commit by its email, and only this form names the App's own account."""
+    who = IDENTITIES["apps"][app]
+    return f"factory-{app}[bot]", f"{who['user_id']}+{who['slug']}[bot]@users.noreply.github.com"
+
+
 def bot(app: str) -> str:
     return IDENTITIES["apps"][app]["slug"] + "[bot]"

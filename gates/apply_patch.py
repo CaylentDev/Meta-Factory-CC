@@ -13,6 +13,7 @@ import tempfile
 
 from gates import paths
 from gates.gitio import GitError, commit_sha, git
+from gates.github import author
 from gates.specdoc import SpecError, frontmatter, load_yaml
 
 MAX_PATCH_BYTES = 2_000_000
@@ -20,12 +21,7 @@ MAX_FILES = 200
 REGULAR = "100644"
 ABSENT = "000000"
 
-BOT = {
-    "build": ("factory-builder[bot]", "factory-builder@users.noreply.github.com"),
-    "plan": ("factory-builder[bot]", "factory-builder@users.noreply.github.com"),
-    "spec": ("factory-builder[bot]", "factory-builder@users.noreply.github.com"),
-    "tests": ("factory-test-author[bot]", "factory-test-author@users.noreply.github.com"),
-}
+BOT = {"build": author("builder"), "plan": author("builder"), "spec": author("builder"), "tests": author("test-author")}
 
 
 class Rejected(ValueError):
