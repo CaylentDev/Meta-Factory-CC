@@ -1,6 +1,7 @@
 # T10, part 1: identities, the run workflow and the merge gate
 
-Nothing here has run on GitHub yet. It needs the setup below, which only the organization's owner can do.
+The sign-ins, the run workflow and the merge check [have worked on GitHub](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52900119455). The attacks in `prove-controls.yml` need the
+setup below to be complete, which only the organization's owner can do.
 
 | Workflow | Starts | Does |
 | --- | --- | --- |
@@ -104,8 +105,7 @@ created after 15 July 2026. Add its IDs as repository variables: `ANTHROPIC_FEDE
 
 ## Limits
 
-- **The keyless exchanges, both GitHub's and Anthropic's, have not been tried.** GitHub's is in public preview. The first run
-  of `prove-controls.yml` tests it without a model.
+- **GitHub's keyless exchange is in public preview**, so it may change.
 - **After step 4, a pull request opened under your login cannot be merged**, because you are the only code owner. Later work on
   the factory itself needs a bot, or a second login, to open it.
 - `factory/accepted` is a commit status. A workflow with `statuses: write` could forge one. Bots cannot change workflows, and a

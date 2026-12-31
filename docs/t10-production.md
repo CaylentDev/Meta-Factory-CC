@@ -42,7 +42,7 @@ Under [Environments](https://github.com/CaylentDev/Meta-Factory-CC/settings/envi
 
 ## Limits
 
-- **The approval itself has not been tried on GitHub.** It needs the environment above. The live run (T12) does that.
+- **The approval on GitHub needs the environment above.** The latest run of `production.yml` shows whether it has been tried.
 - **A rollback restores rows, not the shape of a table.** A release that would change an output's columns or partitions is
   refused, and needs a person.
 - **A release may only add to history that it would also rebuild.** Production must equal a build from scratch, so a pipeline

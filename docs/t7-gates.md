@@ -34,4 +34,5 @@ Ten turned a test red. The eleventh, refusing skipped tests, did not, so a test 
 - G4 checks that base images are pinned. Building the image is part of T8, with the deploy.
 - G0 judges approval evidence that the workflow collects from GitHub. Collecting it is T10. Until then the evidence is a file.
 - A person's approval of a plan on a higher tier cannot be recorded yet, so those runs always stop at G1b.
-- **No real model has run.** Recorded agents prove the gates, not the agents.
+- **Real models have passed all gates once**, in [one run](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52900119455) of one spec. That run needed no return to the Builder, so a return
+  to a real Builder is untested. Recorded agents prove the gates, not the agents.
