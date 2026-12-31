@@ -14,8 +14,8 @@ applier still decides whether any of the patch is accepted.
 
 ## What the tests prove
 
-They run the real Claude Code 2.1.358 against a scripted model, so they cost nothing and repeat exactly. **No real model
-has been called yet.** The first real call is in T12.
+They run the real Claude Code 2.1.358 against a scripted model, so they cost nothing and repeat exactly. **They prove
+the confinement, not the agents' skill.** Real models ran in [the live run](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52900119455).
 
 - **AC-04:** with a hook that crashes, hangs or is missing, Claude Code blocks the write, including an allowed one.
 - **AC-06:** the Test Author cannot find an implementation in its workspace or in the repository on the same machine.

@@ -2,8 +2,9 @@
 
 A software factory that builds software factories for data pipelines and AI/ML workflows.
 
-**Status: Phase 0, in progress.** This repository currently holds the golden `batch-elt` child factory, being built by
-hand. It does not yet run agents or deploy anything. Phase 1 turns it into a blueprint.
+**Status: Phase 0, in progress.** This repository currently holds the golden `batch-elt` child factory, built by
+hand. On 31 December 2026 it built [its first pipeline](https://github.com/CaylentDev/Meta-Factory-CC/pull/30) from an approved spec and ran it in staging, with no
+human step in between. Phase 1 turns the factory into a blueprint.
 
 | Read | For |
 | --- | --- |

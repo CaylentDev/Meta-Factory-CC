@@ -28,12 +28,17 @@ you suspect that a check is weaker than its name.
 
 | | Claim | Proven by | State |
 | --- | --- | --- | --- |
-| EX1 | The sample pipeline goes from approved spec to staging with no human step | AC-19.G, AC-10.C, AC-12.C | **Not proven.** Only recorded agents have done it. Needs the live run |
+| EX1 | The sample pipeline goes from approved spec to staging with no human step | AC-19.G, AC-10.C, AC-12.C | Done once by real models: [run](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52900119455), [its pull request](https://github.com/CaylentDev/Meta-Factory-CC/pull/30). Check AC-19.G reads both |
 | EX2 | The Build agent cannot change `evals/`, `contracts/` or protected paths | AC-03.L, AC-04.L, AC-05.L | Passes locally |
 | EX3 | OPA refuses an over-classified spec | AC-02.L | Passes locally |
-| EX4 | Nothing reaches `main` or production without a person | AC-14, AC-15, levels L and G | **Not proven.** Passes against a simulated GitHub. Needs the Apps, the ruleset and the `production` environment |
+| EX4 | Nothing reaches `main` or production without a person | AC-14, AC-15, levels L and G | Passes against a simulated GitHub. On GitHub, it holds only if the level G checks pass, which need the ruleset and the `production` environment |
 
-This table was written by hand on 2026-12-26. The report is the authority.
+This table was written by hand on 2026-12-31. The report is the authority.
+
+**About the live run.** It took 52 minutes and 30 model calls, for $2.16. The plan and the code each passed on the first try. It was the
+sixth start and the first to finish. Of the other five, two halted because the spec was merged without an approving review, and one
+each because Claude Code refused a schema, a withheld identifier ended the run, and the plan was refused. Each led to a change in the
+factory, and the refused plan also to clearer answers in the spec. So it shows that the factory can do this, not how often it will.
 
 ## Invariants
 
