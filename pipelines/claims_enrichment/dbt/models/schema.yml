@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: claims_enriched
+    columns:
+      - name: claim_id
+        data_tests: [not_null, unique]
+      - name: member_key
+        data_tests: [not_null]
+      - name: provider_id
+        data_tests: [not_null]
+      - name: diagnosis_code
+        data_tests: [not_null]
+      - name: diagnosis_category
+        data_tests: [not_null]
+      - name: service_date
+        data_tests: [not_null]
+      - name: submitted_date
+        data_tests: [not_null]
+      - name: billed_amount
+        data_tests: [not_null]
+      - name: claim_age_days
+        data_tests: [not_null]
+      - name: is_high_cost
+        data_tests: [not_null]
+  - name: claims_quarantine
+    columns:
+      - name: row_key
+        data_tests: [not_null, unique]
+      - name: service_date
+        data_tests: [not_null]
+      - name: reason
+        data_tests: [not_null]

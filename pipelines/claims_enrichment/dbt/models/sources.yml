@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: raw
+    database: lake
+    schema: raw
+    tables:
+      - name: claims
+      - name: providers
+        columns:
+          # A repeated or missing key would duplicate claims in the joins, so these block the models.
+          - name: provider_id
+            data_tests: [not_null, unique]
+      - name: diagnosis_codes
+        columns:
+          - name: diagnosis_code
+            data_tests: [not_null, unique]
