@@ -107,7 +107,8 @@ created after 15 July 2026. Add its IDs as repository variables: `ANTHROPIC_FEDE
 
 - **GitHub's keyless exchange is in public preview**, so it may change.
 - **After step 4, a pull request opened under your login cannot be merged**, because you are the only code owner. Later work on
-  the factory itself needs a bot, or a second login, to open it.
+  the factory itself needs a second login to open it. Until there is one, the owner has to set the ruleset to **Disabled**, merge, set it to
+  **Active** again, and run `prove-controls.yml`. So the ruleset stops bots and mistakes, not an owner who means to go around it.
 - `factory/accepted` is a commit status. A workflow with `statuses: write` could forge one. Bots cannot change workflows, and a
   person's pull request that does so needs a code owner's approval.
 - An App can approve a pull request, but the approval does not count, because no App is a code owner. The attack test shows it.

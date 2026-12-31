@@ -21,11 +21,12 @@ production is not as it was, and a person must look.
 
 ## Set up the approval (part of H4)
 
-Under [Environments](https://github.com/CaylentDev/Meta-Factory-CC/settings/environments), create `production`, then:
+Under [Environments](https://github.com/CaylentDev/Meta-Factory-CC/settings/environments), create `production`, in lower case, then:
 
 1. Turn on **Required reviewers** and add only `BreakthruDevelopment`. Leave **Prevent self-review** off: you are the only
    release manager, and merging the pull request counts as starting the release.
 2. Turn off **Allow administrators to bypass configured protection rules**.
+   Click **Save protection rules**. Nothing in steps 1 and 2 is kept without it.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add the branch `main`.
 
 `prove-controls.yml` then checks these settings together with the ruleset.

@@ -378,6 +378,13 @@ def test_no_app_holds_or_asks_for_more_than_the_spec_allows():
                     assert asked and all(held.get(k) in (v, "write") for k, v in asked.items()), step
 
 
+def test_commits_are_credited_to_the_apps_and_nobody_else():
+    """An address without the account's number belongs to whoever has that user name on GitHub."""
+    for app in ("builder", "test-author"):
+        name, email = github.author(app)
+        assert name == f"factory-{app}[bot]" and re.fullmatch(r"\d+\+" + re.escape(github.bot(app)) + "@users.noreply.github.com", email)
+
+
 def test_no_workflow_uses_a_stored_secret_or_an_unpinned_action():
     files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").rglob("*.yml")]
     for file in files:

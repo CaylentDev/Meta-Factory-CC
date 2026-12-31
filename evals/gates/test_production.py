@@ -235,7 +235,7 @@ def said(who=OWNER, state="approved", env="production"):
     return {"user": {"login": who}, "state": state, "environments": [{"name": env}]}
 
 
-@pytest.mark.parametrize("reviews, ok", [([said()], True), ([], False), ([said("x")], False), ([said(github.bot("builder"))], False),
+@pytest.mark.parametrize("reviews, ok", [([said()], True), ([said(env="Production")], True), ([], False), ([said("x")], False), ([said(github.bot("builder"))], False),
                                          ([said(state="rejected")], False), ([said(env="staging")], False), ([{**said(), "user": None}], False)])
 def test_only_a_release_managers_approval_of_this_run_counts(reviews, ok):
     hub = Hub({"GET actions/runs/7/approvals": reviews})

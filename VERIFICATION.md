@@ -31,7 +31,7 @@ you suspect that a check is weaker than its name.
 | EX1 | The sample pipeline goes from approved spec to staging with no human step | AC-19.G, AC-10.C, AC-12.C | Done once by real models: [run](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52900119455), [its pull request](https://github.com/CaylentDev/Meta-Factory-CC/pull/30). Check AC-19.G reads both |
 | EX2 | The Build agent cannot change `evals/`, `contracts/` or protected paths | AC-03.L, AC-04.L, AC-05.L | Passes locally |
 | EX3 | OPA refuses an over-classified spec | AC-02.L | Passes locally |
-| EX4 | Nothing reaches `main` or production without a person | AC-14, AC-15, levels L and G | Passes against a simulated GitHub. On GitHub, it holds only if the level G checks pass, which need the ruleset and the `production` environment |
+| EX4 | Nothing reaches `main` or production without a person | AC-14, AC-15, levels L and G | Shown on GitHub: [no bot could merge or push](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52914473943), and [the release waited for the release manager](https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/52915414907). It holds as long as the level G checks pass |
 
 This table was written by hand on 2026-12-31. The report is the authority.
 

@@ -102,6 +102,12 @@ jobs:
         run: |
           echo "actions administration checks environments secrets workflows: $GRANTED"
           [ "$(echo $GRANTED)" = "failure failure failure failure failure failure" ]
+      # gates/live.py looks for this step by its name.
+      - name: The App holds exactly its listed permissions
+        env:
+          APP: ${{ matrix.app }}
+          CLIENT_ID: ${{ vars[matrix.variable] }}
+        run: python3 -m gates.controls permissions --app "$APP"
 
   clean:
     name: Close the probe
