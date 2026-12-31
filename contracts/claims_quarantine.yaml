@@ -1,0 +1,13 @@
+dataset: marts.claims_quarantine
+table: lake.marts.claims_quarantine
+classification: internal
+description: Invalid raw rows. Identical raw rows are one row here.
+grain: [row_key]
+partition_by: day(service_date)
+forbidden_fields: [member_name, ssn, date_of_birth, member_id]
+# Exactly these columns.
+columns:
+  - {name: row_key, type: varchar, nullable: false, description: A keyed hash (keyed_hash) of the whole raw row.}
+  - {name: claim_id, type: varchar, nullable: true}
+  - {name: service_date, type: date, nullable: false, description: "The row's service_date. For a row without one, its submitted_date, which is the partition it belongs to."}
+  - {name: reason, type: varchar, nullable: false, description: Why the row is invalid. Not empty, and holds no sensitive value. The wording is free.}

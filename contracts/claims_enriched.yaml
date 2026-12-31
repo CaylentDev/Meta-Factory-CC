@@ -1,0 +1,21 @@
+dataset: marts.claims_enriched
+table: lake.marts.claims_enriched
+classification: internal
+description: The latest valid version of every valid claim.
+grain: [claim_id]
+partition_by: day(service_date)
+forbidden_fields: [member_name, ssn, date_of_birth, member_id]
+# Exactly these columns. "integer" means any integer width.
+columns:
+  - {name: claim_id, type: varchar, nullable: false}
+  - {name: member_key, type: varchar, nullable: false, description: "keyed_hash(member_id), as lowercase hex, with nothing added to the input."}
+  - {name: provider_id, type: varchar, nullable: false}
+  - {name: provider_specialty, type: varchar, nullable: true, description: From raw.providers. Null when the provider is unknown.}
+  - {name: provider_state, type: varchar, nullable: true, description: From raw.providers. Null when the provider is unknown.}
+  - {name: diagnosis_code, type: varchar, nullable: false}
+  - {name: diagnosis_category, type: varchar, nullable: false, description: category from raw.diagnosis_codes.}
+  - {name: service_date, type: date, nullable: false}
+  - {name: submitted_date, type: date, nullable: false}
+  - {name: billed_amount, type: "decimal(12,2)", nullable: false}
+  - {name: claim_age_days, type: integer, nullable: false, description: Days from service_date to submitted_date. Never negative.}
+  - {name: is_high_cost, type: boolean, nullable: false, description: True exactly when billed_amount >= 10000.00.}
