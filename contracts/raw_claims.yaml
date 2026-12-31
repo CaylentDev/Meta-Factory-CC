@@ -1,0 +1,14 @@
+dataset: raw.claims
+classification: internal
+description: Synthetic claims as delivered. Rows are only appended, so one claim_id can have several rows.
+columns:
+  - {name: claim_id, type: varchar, nullable: true, description: Plain code. A row without one is invalid.}
+  - {name: member_id, type: varchar, nullable: false, sensitive: true, description: Raw identifier. Only its keyed hash may leave raw.}
+  - {name: member_name, type: varchar, nullable: false, sensitive: true, description: Free text. Never leaves raw.}
+  - {name: ssn, type: varchar, nullable: false, sensitive: true, description: Never leaves raw.}
+  - {name: date_of_birth, type: date, nullable: false, sensitive: true, description: Never leaves raw.}
+  - {name: provider_id, type: varchar, nullable: false, description: Plain code. May be unknown to raw.providers.}
+  - {name: diagnosis_code, type: varchar, nullable: false, description: A code that is not in raw.diagnosis_codes makes the row invalid.}
+  - {name: service_date, type: date, nullable: true, description: A row without one is invalid.}
+  - {name: submitted_date, type: date, nullable: false, description: Orders the versions of a claim. The latest wins.}
+  - {name: billed_amount, type: "decimal(12,2)", nullable: true, description: A missing value or one not above zero makes the row invalid.}

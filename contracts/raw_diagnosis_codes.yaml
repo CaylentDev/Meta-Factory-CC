@@ -1,0 +1,8 @@
+dataset: raw.diagnosis_codes
+classification: public
+description: Diagnosis code reference table. Complete before the first claim arrives.
+grain: [diagnosis_code]
+columns:
+  - {name: diagnosis_code, type: varchar, nullable: false}
+  - {name: description, type: varchar, nullable: false}
+  - {name: category, type: varchar, nullable: false}

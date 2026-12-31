@@ -1,0 +1,17 @@
+name: claims_enrichment
+version: "1.0"
+config-version: 2
+profile: factory
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+
+models:
+  claims_enrichment:
+    staging:
+      +materialized: ephemeral
+    marts:
+      +database: lake
+      +schema: marts
+      +materialized: incremental
+      +incremental_strategy: merge

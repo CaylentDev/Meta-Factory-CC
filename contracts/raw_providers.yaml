@@ -1,0 +1,9 @@
+dataset: raw.providers
+classification: internal
+description: Provider reference table. Complete before the first claim arrives.
+grain: [provider_id]
+columns:
+  - {name: provider_id, type: varchar, nullable: false}
+  - {name: provider_name, type: varchar, nullable: false, description: Free-text name. Never reaches an output or a log.}
+  - {name: specialty, type: varchar, nullable: false}
+  - {name: state, type: varchar, nullable: false}
