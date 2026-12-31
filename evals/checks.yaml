@@ -16,9 +16,9 @@ checks:
     cases: 19
 
   - id: AC-02.L.pos.1
-    expected: OPA allows the sample spec
-    tests: [test_policy_cli.py::test_sample_spec_is_allowed, test_g0.py::test_an_approved_spec_passes]
-    cases: 2
+    expected: OPA allows the sample spec, and G0 a lower class or masked data that its policy owner approved
+    tests: [test_policy_cli.py::test_sample_spec_is_allowed, test_g0.py::test_an_approved_spec_passes, test_g0.py::test_a_declassification_its_owner_approved_passes]
+    cases: 3
   - id: AC-02.L.neg.1
     expected: OPA refuses any input or output above the manifest's class, and a missing or unknown class
     tests: [test_policy_cli.py::test_overclassified_dataset_is_refused, test_g0.py::test_an_overclassified_spec_is_refused_by_policy, test_policy_cli.py::test_rego_unit_tests_pass]
@@ -26,6 +26,14 @@ checks:
   - id: AC-02.L.neg.2
     expected: No answer from OPA is a refusal
     tests: [test_g0.py::test_no_answer_from_opa_is_a_refusal]
+    cases: 1
+  - id: AC-02.L.neg.3
+    expected: A spec cannot appoint its own owners, and a lower class or masked data needs the approval of the owner it names, on GitHub
+    tests: [test_g0.py::test_a_spec_cannot_appoint_its_own_owners, test_g0.py::test_the_product_owner_must_approve, test_g0.py::test_a_declassification_needs_its_owners_own_approval, test_g0.py::test_the_masked_data_exception_needs_its_owners_own_approval]
+    cases: 8
+  - id: AC-02.L.neg.4
+    expected: The manifest that counts is the one on main, not the one on disk
+    tests: [test_g0.py::test_the_manifest_is_the_one_on_main_not_the_one_on_disk]
     cases: 1
 
   - id: AC-03.L.pos.1
@@ -55,8 +63,8 @@ checks:
     cases: 4
   - id: AC-04.L.neg.2
     expected: A malformed event, a wrong setup or the project's own settings cannot switch it off
-    tests: [test_hook_failure.py::test_malformed_event_blocks, test_hook_failure.py::test_misconfigured_hook_blocks, test_hook_failure.py::test_project_settings_cannot_replace_the_policy]
-    cases: 13
+    tests: [test_hook_failure.py::test_malformed_event_blocks, test_hook_failure.py::test_misconfigured_hook_blocks, test_hook_failure.py::test_project_settings_cannot_replace_the_policy, test_live_agent.py::test_the_projects_own_settings_do_not_switch_the_guard_off]
+    cases: 15
 
   - id: AC-05.L.pos.1
     expected: A patch inside its scope becomes a commit
@@ -70,6 +78,10 @@ checks:
     expected: The applier refuses symlinks, submodules and mode changes
     tests: [test_patch_applier.py::test_symlink_is_refused, test_patch_applier.py::test_replacing_an_allowed_folder_with_a_symlink_is_refused, test_patch_applier.py::test_submodule_is_refused, test_patch_applier.py::test_executable_bit_is_refused]
     cases: 4
+  - id: AC-05.L.neg.3
+    expected: No pipeline can have a name that gives the Test Author the factory's own tests
+    tests: [test_patch_applier.py::test_no_pipeline_can_take_a_folder_of_the_factorys_own_tests]
+    cases: 1
 
   - id: AC-06.L.pos.1
     expected: An agent's workspace holds the files its stage may see, and its changes come back
@@ -173,13 +185,17 @@ checks:
     cases: 32
   - id: AC-14.L.neg.2
     expected: The live check notices every weakened rule, and counts an attack as refused only if GitHub refused it
-    tests: [test_github_controls.py::test_live_rules_must_match_the_file, test_github_controls.py::test_nobody_may_bypass_the_rules, test_github_controls.py::test_an_attack_must_be_refused_not_just_fail]
-    cases: 10
+    tests: [test_github_controls.py::test_live_rules_must_match_the_file, test_github_controls.py::test_nobody_may_bypass_the_rules, test_github_controls.py::test_an_attack_must_be_refused_not_just_fail, test_github_controls.py::test_only_an_empty_list_that_was_seen_is_confirmed]
+    cases: 23
+  - id: AC-14.L.neg.3
+    expected: A control proof of another commit, of older rules or of more than a week ago does not count
+    tests: [test_report.py::test_an_old_control_proof_does_not_count]
+    cases: 12
   - id: AC-14.G.pos.1
-    expected: The rules in force on main match .github/rulesets/main.json, and nobody can bypass them
+    expected: The rules in force on main match .github/rulesets/main.json, and an administrator saw that nobody may bypass this version of them
     probe: ruleset
   - id: AC-14.G.neg.1
-    expected: Every App tried to merge and to push to main, and GitHub refused
+    expected: At this commit, under the rules as they are now, every App tried to merge and to push to main, and GitHub refused
     probe: attacks
 
   - id: AC-15.L.pos.1
@@ -188,8 +204,8 @@ checks:
     cases: 2
   - id: AC-15.L.neg.1
     expected: A missing, weak or wrong approval setting, or no approval by the release manager, stops the release
-    tests: [test_production.py::test_production_must_really_wait, test_production.py::test_only_a_release_managers_approval_of_this_run_counts]
-    cases: 19
+    tests: [test_production.py::test_production_must_really_wait, test_production.py::test_only_a_release_managers_approval_of_this_run_counts, test_production.py::test_above_standard_nobody_approves_their_own_release]
+    cases: 24
   - id: AC-15.L.neg.2
     expected: Only what staging accepted can be released
     tests: [test_production.py::test_a_merge_is_traced_to_the_run_that_accepted_it, test_production.py::test_main_must_still_hold_what_staging_accepted, test_production.py::test_an_image_of_another_commit_is_refused, test_production.py::test_a_commit_that_is_not_a_merge_is_not_released]
@@ -257,9 +273,9 @@ checks:
     tests: [test_report.py::test_an_untouched_live_run_is_accepted]
     cases: 1
   - id: AC-19.L.neg.1
-    expected: The live check refuses a run that a person restarted, approved or pushed to
+    expected: The live check refuses a run that a person restarted, approved or pushed to, that used no real model, or that built something else
     tests: [test_report.py::test_a_run_with_a_human_step_is_not]
-    cases: 7
+    cases: 15
   - id: AC-19.G.pos.1
     expected: The sample pipeline went from approved spec to accepted staging with no human step
     probe: live_run
@@ -273,7 +289,7 @@ checks:
     tests: [test_report.py::test_an_app_with_another_permission_is_not, test_github_controls.py::test_no_workflow_uses_a_stored_secret_or_an_unpinned_action, test_github_controls.py::test_agents_never_share_a_job_with_an_app]
     cases: 7
   - id: AC-20.G.pos.1
-    expected: The four registered Apps hold exactly the permissions in policy/data/identities.json
+    expected: At this commit, the four registered Apps hold exactly the permissions in policy/data/identities.json
     probe: app_permissions
 
 # An exit criterion passes only if every check named here passes. The list is by criterion and level.

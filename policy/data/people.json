@@ -1,6 +1,8 @@
 {
-  "note": "Spec owners are named by person. This says which GitHub login speaks for each of them.",
+  "note": "Who may own what. A spec names its owners by person, G0 refuses a name that is not listed here, and `people` says which GitHub login speaks for each.",
   "people": {"Michael": "BreakthruDevelopment"},
+  "product_owners": ["Michael"],
+  "policy_owners": {"data": ["Michael"], "security": ["Michael"], "cost": ["Michael"]},
   "code_owners": ["BreakthruDevelopment"],
   "release_managers": ["BreakthruDevelopment"]
 }

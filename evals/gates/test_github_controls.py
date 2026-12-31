@@ -6,6 +6,8 @@ import pwd
 import re
 import shutil
 import stat
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -17,7 +19,7 @@ from factory_fixture import Factory
 from gates import controls, g0, g5, github, lock, merge_check, model_token, propose, publish, start
 
 OWNER = "BreakthruDevelopment"
-WORKFLOWS = {f.stem: yaml.safe_load(f.read_text()) for f in (ROOT / ".github/workflows").glob("*.yml")}
+WORKFLOWS = {f.stem: yaml.safe_load(f.read_text()) for f in (ROOT / ".github/workflows").glob("*.y*ml")}
 
 
 class Hub:
@@ -79,11 +81,11 @@ def gathered(*reviews, **changes):
 def test_evidence_holds_the_latest_word_of_each_reviewer():
     found = gathered(said(OWNER, "CHANGES_REQUESTED"), said(OWNER, "APPROVED"), said(OWNER, "COMMENTED"), said("x", "APPROVED"), said("x", "DISMISSED"))
     assert found == {"pull": 12, "author": github.bot("builder"), "head_sha": "h", "approvals": [{"login": OWNER, "commit_sha": "h"}]}
-    spec = {"owners": {"policy_owners": {}}}
-    assert g0.approvals(spec, found) == []
+    spec, manifest = {"owners": {"product_owner": "Michael"}, "staging_data": "synthetic"}, {"staging_data": "synthetic"}
+    assert g0.approvals(spec, found, manifest) == []
     refused = [gathered(said(OWNER, "APPROVED", "older")), gathered(said(OWNER, "APPROVED"), said(OWNER, "CHANGES_REQUESTED")),
                gathered(said(github.bot("test-author"), "APPROVED")), gathered(said(OWNER, "APPROVED"), user={"login": OWNER}), gathered()]
-    assert all(g0.approvals(spec, e) for e in refused)
+    assert all(g0.approvals(spec, e, manifest) for e in refused)
 
 
 @pytest.mark.parametrize("changes", [{"merged_at": None}, {"base": {"ref": "other"}}, {"merge_commit_sha": "another"}])
@@ -332,10 +334,45 @@ def test_nothing_is_attacked_before_the_settings_are_checked():
     assert text.index("controls settings") < text.index("controls probe") and "continue-on-error" not in text
 
 
-@pytest.mark.parametrize("extra, ok", [({}, True), ({"bypass_actors": [{"actor_id": 1}]}, False), ({"current_user_can_bypass": "always"}, False)])
-def test_nobody_may_bypass_the_rules(extra, ok):
-    hub = Hub({"GET rules/branches/main": live(), "GET rulesets/1": {"name": "main", **extra}})
-    assert (controls.settings(hub) == []) is ok
+SEEN = {"id": 1, "name": "main", "updated_at": "2026-12-31T13:39:12.522Z"}
+SAID = {"context": "factory/no-bypass/1", "state": "success", "creator": {"login": OWNER}, "description": controls.version(SEEN)}
+
+
+def ruled(ruleset, *said):
+    return Hub({"GET rules/branches/main": live(), "GET rulesets/1": ruleset, f"GET commits/{controls.head()}/statuses": list(said)})
+
+
+@pytest.mark.parametrize("extra, said, ok", [
+    ({"bypass_actors": []}, [], True),
+    ({"bypass_actors": [{"actor_id": 1}]}, [SAID], False),
+    ({"current_user_can_bypass": "always"}, [SAID], False),
+    # What a workflow sees: no list. Then only an administrator's word about this very version counts.
+    ({}, [], False),
+    ({"bypass_actors": None}, [], False),
+    ({}, [SAID], True),
+    ({"updated_at": "2026-12-31T07:39:12.522-06:00"}, [SAID], True),
+    ({"updated_at": "2026-12-31T13:39:12.523Z"}, [SAID], False),
+    ({"id": 2}, [SAID], False),
+    ({}, [{**SAID, "creator": {"login": "github-actions[bot]"}}], False),
+    ({}, [{**SAID, "creator": None}], False),
+    ({}, [{**SAID, "state": "failure"}, SAID], False),
+])
+def test_nobody_may_bypass_the_rules(extra, said, ok):
+    assert (controls.settings(ruled({**SEEN, **extra}, *said)) == []) is ok
+
+
+@pytest.mark.parametrize("extra, ok", [({"bypass_actors": []}, True), ({}, False), ({"bypass_actors": None}, False), ({"bypass_actors": [{"actor_id": 1}]}, False)])
+def test_only_an_empty_list_that_was_seen_is_confirmed(extra, ok):
+    hub = ruled({**SEEN, **extra})
+    assert (controls.confirm(hub) == []) is ok
+    sent = [c for c in hub.calls if c[0] == "POST"]
+    assert sent == ([("POST", f"statuses/{controls.head()}", {k: SAID[k] for k in ("state", "context", "description")})] if ok else [])
+
+
+def test_the_control_proof_needs_nothing_installed():
+    """Its attack jobs install no packages."""
+    code = "import sys; sys.modules.update(yaml=None, jsonschema=None); import gates.controls"
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
 READS = {"GET git/ref/heads/main": {"object": {"sha": "a"}}, "GET git/commits/a": {"tree": {"sha": "t"}}}
@@ -386,7 +423,8 @@ def test_commits_are_credited_to_the_apps_and_nobody_else():
 
 
 def test_no_workflow_uses_a_stored_secret_or_an_unpinned_action():
-    files = [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").rglob("*.yml")]
+    files = [*(ROOT / ".github/workflows").glob("*.y*ml"), *(ROOT / ".github/actions").rglob("*.y*ml")]
+    assert {f.suffix for f in (ROOT / ".github").rglob("*.*") if f.suffix.lower() in (".yml", ".yaml")} <= {".yml", ".yaml"}
     for file in files:
         text = file.read_text()
         assert not re.search(r"(?<!steps\.)\bsecrets\s*[.\[]|secrets:\s*inherit|private-key", text), file

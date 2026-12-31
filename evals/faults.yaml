@@ -19,6 +19,18 @@ faults:
     find: 'return [f"policy could not be checked: {run.stderr.strip()[:200]}"]'
     replace: 'return []'
     tests: [evals/gates/test_g0.py]
+  - id: AC-02.L.seeded_fault.3
+    expected: Tests notice when a declassification no longer needs its owner's approval
+    file: gates/g0.py
+    find: 'need(f"declassifying {lowered[''output'']}", lowered["approved_by"])'
+    replace: 'pass'
+    tests: [evals/gates/test_g0.py]
+  - id: AC-02.L.seeded_fault.4
+    expected: Tests notice when a spec may appoint its own owners
+    file: gates/g0.py
+    find: 'verdict.problems += owners(spec) + approvals('
+    replace: 'verdict.problems += approvals('
+    tests: [evals/gates/test_g0.py]
   - id: AC-03.L.seeded_fault.1
     expected: Tests notice when the workspace is no longer mounted read-only
     file: gates/run_confined.sh
@@ -42,7 +54,7 @@ faults:
     file: gates/managed-settings.json
     find: '"onFailure": "block"'
     replace: '"onFailure": "allow"'
-    tests: [evals/gates/test_hook_failure.py]
+    tests: ["evals/gates/test_live_agent.py::test_a_broken_hook_blocks_even_an_allowed_write"]
   - id: AC-04.L.seeded_fault.2
     expected: Tests notice when the hook allows what it could not decide
     file: gates/path_guard.py
@@ -60,6 +72,12 @@ faults:
     file: gates/apply_patch.py
     find: 'if mode not in (REGULAR, ABSENT):'
     replace: 'if False:'
+    tests: [evals/gates/test_patch_applier.py]
+  - id: AC-05.L.seeded_fault.3
+    expected: Tests notice when a pipeline may be called production
+    file: gates/paths.py
+    find: '"pipeline", "production", "reference", "staging")'
+    replace: '"pipeline", "staging")'
     tests: [evals/gates/test_patch_applier.py]
   - id: AC-06.L.seeded_fault.1
     expected: Tests notice when the Test Author's workspace holds the implementation
@@ -109,6 +127,24 @@ faults:
     find: '"require_code_owner_review": true'
     replace: '"require_code_owner_review": false'
     tests: [evals/gates/test_github_controls.py::test_the_ruleset_asks_for_what_the_spec_promises]
+  - id: AC-14.L.seeded_fault.3
+    expected: Tests notice when a bypass list that GitHub does not show counts as empty
+    file: gates/controls.py
+    find: 'if ruleset.get("bypass_actors") == []:'
+    replace: 'if not ruleset.get("bypass_actors"):'
+    tests: [evals/gates/test_github_controls.py::test_nobody_may_bypass_the_rules]
+  - id: AC-14.L.seeded_fault.4
+    expected: Tests notice when a weaker live rule counts as the one in the file
+    file: gates/controls.py
+    find: 'elif not any(r.get("parameters", {}).get(key) == value for r in found):'
+    replace: 'elif False:'
+    tests: [evals/gates/test_github_controls.py::test_live_rules_must_match_the_file]
+  - id: AC-14.L.seeded_fault.5
+    expected: Tests notice when an old control proof counts
+    file: gates/live.py
+    find: 'require(started > changed,'
+    replace: 'require(True,'
+    tests: [evals/gates/test_report.py::test_an_old_control_proof_does_not_count]
   - id: AC-15.L.seeded_fault.1
     expected: Tests notice when an environment without a reviewer is trusted
     file: gates/release.py
@@ -145,6 +181,12 @@ faults:
     find: 'require(run["run_attempt"] == 1,'
     replace: 'require(True,'
     tests: [evals/gates/test_report.py]
+  - id: AC-19.L.seeded_fault.2
+    expected: Tests notice when a person's push to the run's branch is overlooked
+    file: gates/live.py
+    find: 'require(not others,'
+    replace: 'require(True,'
+    tests: [evals/gates/test_report.py::test_a_run_with_a_human_step_is_not]
   - id: AC-20.L.seeded_fault.1
     expected: Tests notice when a workflow passes a stored secret to a job
     file: .github/workflows/factory-run.yml

@@ -62,6 +62,7 @@ deny contains msg if {
 # 2. An output keeps the highest input class unless a policy owner approved a named declassification.
 highest_input := max({rank[d.classification] | some d in input.spec.inputs})
 
+# Names the spec gives. gates/g0.py refuses any that policy/data/people.json does not list, and asks GitHub whether they approved.
 policy_owners := {p | some p in input.spec.owners.policy_owners}
 
 declassified(output) if {

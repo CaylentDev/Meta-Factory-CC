@@ -6,7 +6,7 @@ simulated in Phase 0**: a namespace in a throwaway cluster, with its own data st
 | Step | What must be true |
 | --- | --- |
 | **Find** | The merge's second parent has an acceptance from `factory-run.yml` on `main`. The run's files pass every check of `gates/publish.py` again, and `main` still holds the pipeline, tests, contracts, fixtures and infrastructure that staging accepted |
-| **Gate** | The `production` environment has only release managers as reviewers, no administrator bypass, and only the branch `main` |
+| **Gate** | The `production` environment has only release managers as reviewers, no administrator bypass, and only the branch `main`. Above the `standard` tier, nobody may approve their own release |
 | **Wait** | The release manager named in `policy/data/people.json` approves. The job then asks GitHub who approved this run, and checks the files again |
 | **Shadow run** | The accepted image, found by digest and never rebuilt, processes a copy of production's inputs in a separate warehouse. The spec's thresholds hold, and production did not change |
 | **Promote** | The old pipeline stops, the new one starts and runs every day |

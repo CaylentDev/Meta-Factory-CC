@@ -22,6 +22,7 @@ from gates.github import Api, ApiError
 from gates.gitio import GitError, git
 from gates.merge_check import RECORDER
 from gates.redact import redact
+from gates.specdoc import load_manifest
 
 ENVIRONMENT = "production"
 RUN_WORKFLOW = ".github/workflows/factory-run.yml"
@@ -65,18 +66,21 @@ def check(repo, state, sha: str, found: dict) -> dict:
 
 def gate(api) -> list[str]:
     """Why the production environment cannot be trusted to wait. Settings that cannot be read count against it."""
-    managers = PEOPLE["release_managers"]
+    managers, tier = PEOPLE["release_managers"], load_manifest(paths.ROOT / "factory-manifest.yaml")["risk_tier"]
     try:
         settings = api.call("GET", f"environments/{ENVIRONMENT}")
         branches = api.call("GET", f"environments/{ENVIRONMENT}/deployment-branch-policies") if (settings.get("deployment_branch_policy") or {}).get("custom_branch_policies") else {}
     except ApiError as exc:
         return [f"the {ENVIRONMENT} environment cannot be read: {exc}"]
     problems = []
-    reviewers = [r for rule in settings.get("protection_rules") or [] if rule["type"] == "required_reviewers" for r in rule["reviewers"]]
+    rules = [rule for rule in settings.get("protection_rules") or [] if rule["type"] == "required_reviewers"]
+    reviewers = [r for rule in rules for r in rule["reviewers"]]
     names = [r["reviewer"].get("login") if r["type"] == "User" else f"team {r['reviewer'].get('name')}" for r in reviewers]
     if not names:
         problems.append(f"{ENVIRONMENT} has no required reviewer")
     problems += [f"{n} can approve {ENVIRONMENT}, and is not a release manager" for n in names if n not in managers]
+    if tier != "standard" and not (rules and all(rule.get("prevent_self_review") is True for rule in rules)):
+        problems.append(f"{ENVIRONMENT} lets people approve their own release, which the {tier} tier forbids")
     if settings.get("can_admins_bypass") is not False:
         problems.append(f"administrators can bypass the approval of {ENVIRONMENT}")
     if [(b["name"], b.get("type", "branch")) for b in branches.get("branch_policies") or []] != [("main", "branch")]:
