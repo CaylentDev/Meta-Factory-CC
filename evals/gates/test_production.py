@@ -231,6 +231,17 @@ def test_production_must_really_wait(env, policies, says):
     assert (problems == []) if says is None else any(says in p for p in problems)
 
 
+@pytest.mark.parametrize("tier, prevented, ok", [("standard", False, True), ("elevated", True, True), ("elevated", False, False), ("regulated", None, False)])
+def test_above_standard_nobody_approves_their_own_release(monkeypatch, tier, prevented, ok):
+    rules = reviewers({"type": "User", "reviewer": {"login": OWNER}})
+    if prevented is not None:
+        rules[0]["prevent_self_review"] = prevented
+    real = release.load_manifest
+    monkeypatch.setattr(release, "load_manifest", lambda path: {**real(path), "risk_tier": tier})
+    problems = release.gate(Hub({ENV: settings(protection_rules=rules), POLICIES: MAIN}))
+    assert problems == [] if ok else any("own release" in p for p in problems)
+
+
 def said(who=OWNER, state="approved", env="production"):
     return {"user": {"login": who}, "state": state, "environments": [{"name": env}]}
 

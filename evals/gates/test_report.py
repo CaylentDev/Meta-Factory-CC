@@ -1,13 +1,14 @@
 """AC-18: the report cannot say pass for something that was not shown. Also the live checks of AC-19 and AC-20, on a GitHub in memory."""
 import json
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import yaml
 from conftest import ROOT
 from test_github_controls import GOOD, OWNER, Hub
 
-from gates import controls, github, live, specdoc, verify
+from gates import controls, github, live, release, specdoc, verify
 
 LISTED = yaml.safe_load((ROOT / "evals/checks.yaml").read_text())
 FAULTS = yaml.safe_load((ROOT / "evals/faults.yaml").read_text())["faults"]
@@ -126,25 +127,36 @@ def test_the_map_covers_every_criterion_and_names_only_real_tests():
 # Live checks ------------------------------------------------------------------------------------------------------
 
 LINK = "https://github.com/CaylentDev/Meta-Factory-CC/actions/runs/9"
-RUN = {"id": 9, "event": "push", "conclusion": "success", "run_attempt": 1, "html_url": LINK, "head_sha": "b"}
+RUN = {"id": 9, "event": "push", "conclusion": "success", "run_attempt": 1, "html_url": LINK, "head_sha": controls.head(), "path": release.RUN_WORKFLOW}
 RUNS = "GET actions/workflows/{}/runs?branch=main&status=completed&per_page=1"
+PROVE = RUNS.format("prove-controls.yml") + f"&head_sha={controls.head()}"
+JOBS = "GET actions/runs/9/jobs?per_page=100"
+PUSHED = "GET activity?ref=refs/heads/factory/run-9-1&per_page=100"
 
 
-def by(name):
-    return {"commit": {"author": {"name": name}}}
+def by(login, kind="push", after="h"):
+    return {"activity_type": kind, "after": after, "actor": {"login": login}}
 
 
 def history():
     return {RUNS.format("factory-run.yml"): {"workflow_runs": [dict(RUN)]}, "GET actions/runs/9/approvals": [],
+            JOBS: {"jobs": [{"name": "Build and staging", "steps": [{"name": live.MODEL_STEP, "conclusion": "success"}]}]},
             "GET pulls?state=all&head=CaylentDev:factory/run-9-1": [{"number": 3, "html_url": "p", "user": {"login": github.bot("builder")}, "head": {"sha": "h"}}],
-            "GET commits/h/statuses": [{**GOOD, "target_url": LINK}], "GET pulls/3/commits": [by("factory-test-author[bot]"), by("factory-builder[bot]")]}
+            "GET commits/h/statuses": [{**GOOD, "target_url": LINK}], "GET pulls/3/files": [{"filename": "pipelines/claims_enrichment/definitions.py"}],
+            PUSHED: [by(OWNER, "branch_deletion"), by(github.bot("builder")), by(github.bot("test-author"), "branch_creation", "g")]}
 
 
 def test_an_untouched_live_run_is_accepted():
     assert live.probe("live_run", Hub(history()))[0] == "pass"
+    build = yaml.safe_load((ROOT / release.RUN_WORKFLOW).read_text())["jobs"]["build"]
+    steps = {s.get("name"): s for s in build["steps"]}
+    assert build["name"] == "Build and staging" and live.MODEL_STEP in steps and "continue-on-error" not in steps[live.MODEL_STEP]
+    assert "--adapter claude" in steps["Run the factory"]["run"]
 
 
-@pytest.mark.parametrize("fault", ["failed", "never ran", "started again", "approved by hand", "pull request by a person", "commit by a person", "accepted by another run"])
+@pytest.mark.parametrize("fault", ["failed", "never ran", "another workflow", "started again", "approved by hand", "no model", "pull request by a person", "pushed by a person",
+                                   "pushed by nobody known", "pushed after acceptance", "pushes not shown", "first push not shown",
+                                   "accepted by another run", "accepted by another site", "another pipeline"])
 def test_a_run_with_a_human_step_is_not(fault):
     seen = history()
     run, pull = seen[RUNS.format("factory-run.yml")], seen["GET pulls?state=all&head=CaylentDev:factory/run-9-1"][0]
@@ -152,16 +164,32 @@ def test_a_run_with_a_human_step_is_not(fault):
         run["workflow_runs"][0]["conclusion"] = "failure"
     elif fault == "never ran":
         run["workflow_runs"] = []
+    elif fault == "another workflow":
+        run["workflow_runs"][0]["path"] = ".github/workflows/ci.yml"
     elif fault == "started again":
         run["workflow_runs"][0]["run_attempt"] = 2
     elif fault == "approved by hand":
         seen["GET actions/runs/9/approvals"] = [{"user": {"login": OWNER}, "state": "approved"}]
+    elif fault == "no model":
+        seen[JOBS]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
     elif fault == "pull request by a person":
         pull["user"]["login"] = OWNER
-    elif fault == "commit by a person":
-        seen["GET pulls/3/commits"].append(by("Someone"))
-    else:
+    elif fault == "pushed by a person":
+        seen[PUSHED][1] = by(OWNER)
+    elif fault == "pushed by nobody known":
+        seen[PUSHED][1]["actor"] = None
+    elif fault == "pushed after acceptance":
+        seen[PUSHED][1]["after"] = "x"
+    elif fault == "pushes not shown":
+        seen[PUSHED] = []
+    elif fault == "first push not shown":
+        seen[PUSHED].pop()
+    elif fault == "accepted by another run":
         seen["GET commits/h/statuses"][0]["target_url"] = LINK + "9"
+    elif fault == "accepted by another site":
+        seen["GET commits/h/statuses"][0]["target_url"] = "https://example.invalid/other/runs/9"
+    else:
+        seen["GET pulls/3/files"] = [{"filename": "pipelines/other/definitions.py"}]
     assert live.probe("live_run", Hub(seen))[0] == "fail"
 
 
@@ -180,26 +208,61 @@ def test_an_app_with_another_permission_is_not(change):
     assert controls.permissions(installed("reviewer", **change), "reviewer", "Iv1")
 
 
+def ago(**time):
+    return (datetime.now(timezone.utc) - timedelta(**time)).isoformat()
+
+
+def proof():
+    """What a fresh run of prove-controls.yml leaves on GitHub."""
+    steps = [{"name": live.PERMISSIONS_STEP, "conclusion": "success"}]
+    jobs = [{"name": f"Attack as {a}", "conclusion": "success", "started_at": ago(hours=1), "steps": [dict(s) for s in steps]} for a in github.IDENTITIES["apps"]]
+    return {PROVE: {"workflow_runs": [dict(RUN)]}, JOBS: {"jobs": jobs}, "GET rules/branches/main": [{"ruleset_id": 1}], "GET rulesets/1": {"updated_at": ago(hours=2)}}
+
+
 @pytest.mark.parametrize("fault", [None, "one failed", "one was not asked", "no steps"])
 def test_every_app_must_have_shown_its_permissions(fault):
-    jobs = [{"name": f"Attack as {a}", "conclusion": "success", "steps": [{"name": live.PERMISSIONS_STEP, "conclusion": "success"}]} for a in github.IDENTITIES["apps"]]
+    seen = proof()
+    jobs = seen[JOBS]["jobs"]
     if fault == "one failed":
         jobs[0]["steps"][0]["conclusion"] = "failure"
     elif fault == "one was not asked":
         jobs.pop()
     elif fault == "no steps":
         jobs[0]["steps"] = []
-    seen = {RUNS.format("prove-controls.yml"): {"workflow_runs": [RUN]}, "GET actions/runs/9/jobs?per_page=100": {"jobs": jobs}}
     assert live.probe("app_permissions", Hub(seen))[0] == ("fail" if fault else "pass")
     attack = yaml.safe_load((ROOT / ".github/workflows/prove-controls.yml").read_text())["jobs"]["attack"]
     assert [s for s in attack["steps"] if s.get("name") == live.PERMISSIONS_STEP and "continue-on-error" not in s]
 
 
+@pytest.mark.parametrize("probe", ["attacks", "app_permissions"])
+@pytest.mark.parametrize("fault", ["another commit", "never at this commit", "too old", "one job too old", "rules edited since", "no rules"])
+def test_an_old_control_proof_does_not_count(probe, fault):
+    seen = proof()
+    assert live.probe(probe, Hub(seen))[0] == "pass"
+    jobs = seen[JOBS]["jobs"]
+    if fault == "another commit":
+        seen[PROVE]["workflow_runs"][0]["head_sha"] = "0" * 40
+    elif fault == "never at this commit":
+        seen[PROVE]["workflow_runs"] = []
+    elif fault == "too old":
+        seen["GET rulesets/1"]["updated_at"] = ago(days=30)
+        for job in jobs:
+            job["started_at"] = ago(days=8)
+    elif fault == "one job too old":  # only the failed jobs of a run were started again
+        seen["GET rulesets/1"]["updated_at"] = ago(days=30)
+        jobs[-1]["started_at"] = ago(days=8)
+    elif fault == "rules edited since":
+        seen["GET rulesets/1"]["updated_at"] = ago(minutes=5)
+    else:
+        seen["GET rules/branches/main"] = []
+    assert live.probe(probe, Hub(seen))[0] == "fail"
+
+
 def test_the_other_live_checks_read_what_the_workflows_left(monkeypatch):
-    prove = {RUNS.format("prove-controls.yml"): {"workflow_runs": [RUN]}}
-    jobs = [{"name": f"Attack as {a}", "conclusion": "success"} for a in github.IDENTITIES["apps"]]
-    assert live.probe("attacks", Hub({**prove, "GET actions/runs/9/jobs?per_page=100": {"jobs": jobs}}))[0] == "pass"
-    assert live.probe("attacks", Hub({**prove, "GET actions/runs/9/jobs?per_page=100": {"jobs": jobs[1:]}}))[0] == "fail"
+    seen = proof()
+    assert live.probe("attacks", Hub(seen))[0] == "pass"
+    seen[JOBS]["jobs"].pop(0)
+    assert live.probe("attacks", Hub(seen))[0] == "fail"
     released = {RUNS.format("production.yml"): {"workflow_runs": [RUN]}}
     said = [{"user": {"login": OWNER}, "state": "approved", "environments": [{"name": "production"}]}]
     assert live.probe("release_history", Hub({**released, "GET actions/runs/9/approvals": said}))[0] == "pass"

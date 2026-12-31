@@ -2,7 +2,9 @@
 import copy
 
 import pytest
-from factory_fixture import CHANGE, Factory
+import yaml
+from conftest import ROOT
+from factory_fixture import CHANGE, Factory, tiny_spec
 
 from gates import g0
 
@@ -57,7 +59,85 @@ def test_an_overclassified_spec_is_refused_by_policy(f):
 def test_a_concern_needs_its_policy_owner(f):
     f.spec(concerns=[{"id": "C-01", "text": "t", "policy_area": "data"}], owners={
         "product_owner": "Michael", "policy_owners": {"data": "Someone Else"}, "release_manager": "Michael"})
-    assert any("C-01 needs approval from Someone Else" in p for p in problems(f))
+    assert any("C-01, on data policy, needs approval from Someone Else" in p for p in problems(f))
+
+
+@pytest.fixture
+def two_people(monkeypatch):
+    """Dana owns data policy and is known to GitHub as dana."""
+    monkeypatch.setattr(g0, "PEOPLE", {**g0.PEOPLE, "people": {"Michael": "BreakthruDevelopment", "Dana": "dana"},
+                                       "policy_owners": {**g0.PEOPLE["policy_owners"], "data": ["Michael", "Dana"]}})
+
+
+def owners(**changes):
+    return {"product_owner": "Michael", "policy_owners": {"data": "Dana"}, "release_manager": "Michael", **changes}
+
+
+def and_dana(f):
+    return {**f.evidence, "approvals": [*f.evidence["approvals"], {"login": "dana", "commit_sha": f.head}]}
+
+
+@pytest.mark.parametrize("changes, says", [
+    ({"product_owner": "Ghost"}, "Ghost is not a product owner"), ({"release_manager": "Ghost"}, "Ghost is not a release manager"),
+    ({"policy_owners": {"data": "Ghost"}}, "Ghost does not own data policy"), ({"policy_owners": {"security": "Dana"}}, "Dana does not own security policy"),
+    ({"policy_owners": {"made up": "Michael"}}, "Michael does not own made up policy")])
+def test_a_spec_cannot_appoint_its_own_owners(f, two_people, changes, says):
+    f.spec(owners=owners(**changes))
+    assert any(says in p for p in problems(f, and_dana(f)))
+
+
+def test_the_product_owner_must_approve(f, monkeypatch):
+    monkeypatch.setattr(g0, "PEOPLE", {**g0.PEOPLE, "people": {**g0.PEOPLE["people"], "Pat": "pat"}, "product_owners": ["Pat"]})
+    f.spec(owners=owners(product_owner="Pat", policy_owners={"data": "Michael"}))
+    assert problems(f) == ["the spec needs approval from Pat"]
+
+
+def lowered(f, by):
+    """The second output leaves the class of its inputs."""
+    outputs = tiny_spec()["outputs"]
+    outputs[1]["classification"] = "public"
+    f.spec(owners=owners(), outputs=outputs, declassifications=[{"output": outputs[1]["name"], "approved_by": by, "reason": "only counts"}])
+
+
+def test_a_declassification_its_owner_approved_passes(f, two_people):
+    lowered(f, "Dana")
+    assert problems(f, and_dana(f)) == []
+
+
+def test_a_declassification_needs_its_owners_own_approval(f, two_people):
+    lowered(f, "Dana")
+    assert [p for p in problems(f) if "declassifying" in p and "needs approval from Dana" in p]
+    lowered(f, "Ghost")
+    assert any("without an approved declassification" in p for p in problems(f, and_dana(f)))
+    f.spec(**{**yaml.safe_load((f.repo / CHANGE / "spec.yaml").read_text()), "owners": owners(policy_owners={"data": "Ghost"})})
+    assert any("Ghost does not own data policy" in p for p in problems(f, and_dana(f))) and any("needs approval from Ghost" in p for p in problems(f, and_dana(f)))
+
+
+def masked(f, by):
+    """A regulated factory with an exception, and a spec that uses it."""
+    manifest = yaml.safe_load((ROOT / "factory-manifest.yaml").read_text())
+    manifest.update(data_classification="regulated", risk_tier="regulated", staging_data="masked", model_endpoint={"name": "x", "zdr": True},
+                    exceptions={"masked_staging": {"approved_by": by, "reason": "none"}})
+    (f.repo / "factory-manifest.yaml").write_text(yaml.safe_dump(manifest))
+    f.spec(data_classification="regulated", risk_tier="regulated", staging_data="masked", owners=owners(policy_owners={"data": by}))
+
+
+def test_the_masked_data_exception_needs_its_owners_own_approval(f, two_people):
+    masked(f, "Dana")
+    assert problems(f, and_dana(f)) == []
+    assert problems(f) == ["the exception for masked staging data needs approval from Dana"]
+    masked(f, "Ghost")
+    assert "Ghost does not own data policy" in problems(f, and_dana(f))
+
+
+def test_the_manifest_is_the_one_on_main_not_the_one_on_disk(f):
+    text = (f.repo / "factory-manifest.yaml").read_text()
+    (f.repo / "factory-manifest.yaml").write_text(text.replace("data_classification: internal", "data_classification: public"))
+    assert problems(f) == []
+    f.commit()
+    assert any("above the factory's public" in p for p in problems(f))
+    (f.repo / "factory-manifest.yaml").write_text(text)
+    assert any("above the factory's public" in p for p in problems(f))
 
 
 def test_no_answer_from_opa_is_a_refusal(f, monkeypatch):

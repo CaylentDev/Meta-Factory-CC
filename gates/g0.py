@@ -34,26 +34,45 @@ def policy(manifest: dict, spec: dict) -> list[str]:
     return denied or ([] if allowed else ["policy did not allow this spec"])
 
 
-def approvals(spec: dict, evidence: dict) -> list[str]:
+def owners(spec: dict) -> list[str]:
+    """Owners that the spec names but policy does not. A spec cannot appoint its own."""
+    named = spec["owners"]
+    problems = [f"{named['product_owner']} is not a product owner"] if named["product_owner"] not in PEOPLE["product_owners"] else []
+    if PEOPLE["people"].get(named["release_manager"]) not in PEOPLE["release_managers"]:
+        problems.append(f"{named['release_manager']} is not a release manager")
+    return problems + [f"{who} does not own {area} policy" for area, who in named["policy_owners"].items() if who not in PEOPLE["policy_owners"].get(area, [])]
+
+
+def approvals(spec: dict, evidence: dict, manifest: dict) -> list[str]:
     """Problems with who approved. An approval counts only for the exact commit that was proposed."""
     head, author = evidence.get("head_sha"), evidence.get("author")
     people = {a["login"] for a in evidence.get("approvals", []) if head and a["commit_sha"] == head and a["login"] != author and not a["login"].endswith("[bot]")}
     problems = []
     if not people & set(PEOPLE["code_owners"]):
         problems.append("no code owner approved the final version of the spec")
+
+    def need(what: str, who: str):
+        if not PEOPLE["people"].get(who) or PEOPLE["people"][who] not in people:
+            problems.append(f"{what} needs approval from {who}")
+    need("the spec", spec["owners"]["product_owner"])
     for concern in spec.get("concerns", []):
-        owner = spec["owners"]["policy_owners"][concern["policy_area"]]
-        if PEOPLE["people"].get(owner) not in people:
-            problems.append(f"{concern['id']} needs approval from {owner}, who owns {concern['policy_area']} policy")
+        need(f"{concern['id']}, on {concern['policy_area']} policy,", spec["owners"]["policy_owners"][concern["policy_area"]])
+    # The Rego rules check that a policy owner is named for these. That the owner agreed is on GitHub, so it is checked here.
+    for lowered in spec.get("declassifications", []):
+        need(f"declassifying {lowered['output']}", lowered["approved_by"])
+    exception = manifest.get("exceptions", {}).get("masked_staging")
+    if exception and "masked" in (manifest["staging_data"], spec["staging_data"]):
+        need("the exception for masked staging data", exception["approved_by"])
     return problems
 
 
-def check(repo, base: str, change: str, evidence: dict, manifest=None) -> tuple[Verdict, dict | None]:
+def check(repo, base: str, change: str, evidence: dict) -> tuple[Verdict, dict | None]:
     """The verdict, and the spec if it could be read."""
     verdict, spec = Verdict("G0"), None
     try:
-        manifest = manifest or load_manifest(paths.ROOT / "factory-manifest.yaml")
         with tempfile.TemporaryDirectory() as scratch:
+            Path(scratch, "manifest.yaml").write_bytes(git(repo, "show", f"{base}:factory-manifest.yaml"))
+            manifest = load_manifest(Path(scratch, "manifest.yaml"))
             folder = Path(scratch, change.rsplit("/", 1)[-1])
             folder.mkdir()
             for name in ("spec.md", "spec.yaml"):
@@ -62,7 +81,7 @@ def check(repo, base: str, change: str, evidence: dict, manifest=None) -> tuple[
         if spec["status"] != "approved":
             verdict.problems.append(f"the spec's status is {spec['status']}, not approved")
         verdict.problems += policy(manifest, spec)
-        verdict.problems += approvals(spec, evidence)
+        verdict.problems += owners(spec) + approvals(spec, evidence, manifest)
         head = evidence.get("head_sha")
         if head and git(repo, "rev-parse", f"{head}:{change}/spec.md") != git(repo, "rev-parse", f"{base}:{change}/spec.md"):
             verdict.problems.append("the spec on main is not the one that was approved")

@@ -5,7 +5,7 @@ branch and pushes nothing: the result is a commit, and the workflow (T10) decide
 
 | Gate | Passes when | If not |
 | --- | --- | --- |
-| **G0** `g0.py` | Schema and OPA pass, a code owner approved this exact version, and every flagged concern has its policy owner's approval | Halt, before any agent runs |
+| **G0** `g0.py` | Schema and OPA pass with the manifest on `main`. `policy/data/people.json` lists every owner the spec names. A code owner and the product owner approved this exact version, and so did the policy owner of every flagged concern, declassification and masked data exception | Halt, before any agent runs |
 | **Red** `testrun.py` | Every criterion has a test, all tests can run, and each criterion has one that fails with nothing built | Halt |
 | **G1** `g1.py` | The plan stays in the allowed paths, answers the five design questions, and maps every criterion to a test that exists and carries its number | Back to the Builder |
 | **G1b** `g1.py` | Standard tier: the reviewer agent finds no blocker. Any other tier: never, a person must review | Back to the Builder. Any other tier: halt |

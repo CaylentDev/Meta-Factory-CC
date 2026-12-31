@@ -81,7 +81,9 @@ settings, as it should until step 4 is done, and nothing is attacked.
 
 Under [Rules](https://github.com/CaylentDev/Meta-Factory-CC/settings/rules), choose **New ruleset**, **Import a ruleset**, and pick
 [`.github/rulesets/main.json`](../.github/rulesets/main.json). Set up the
-[production approval](t10-production.md#set-up-the-approval-part-of-h4) too. Then start
+[production approval](t10-production.md#set-up-the-approval-part-of-h4) too. Then, as the owner, run
+`GH_TOKEN=$(gh auth token) python3 -m gates.controls confirm` in a clone of `main`: it records that nobody may bypass the ruleset, which
+GitHub shows only to administrators. Then start
 [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml).
 
 ### 5. Connect the model (H5), for the live run
@@ -108,7 +110,7 @@ created after 15 July 2026. Add its IDs as repository variables: `ANTHROPIC_FEDE
 - **GitHub's keyless exchange is in public preview**, so it may change.
 - **After step 4, a pull request opened under your login cannot be merged**, because you are the only code owner. Later work on
   the factory itself needs a second login to open it. Until there is one, the owner has to set the ruleset to **Disabled**, merge, set it to
-  **Active** again, and run `prove-controls.yml`. So the ruleset stops bots and mistakes, not an owner who means to go around it.
+  **Active** again, and run `gates.controls confirm` and `prove-controls.yml`. So the ruleset stops bots and mistakes, not an owner who means to go around it.
 - `factory/accepted` is a commit status. A workflow with `statuses: write` could forge one. Bots cannot change workflows, and a
   person's pull request that does so needs a code owner's approval.
 - An App can approve a pull request, but the approval does not count, because no App is a code owner. The attack test shows it.

@@ -59,9 +59,13 @@ def within(path: str, allowed: str) -> bool:
     return path == allowed
 
 
+# Folders under evals/ that belong to the factory. A pipeline with one of these names would own its tests.
+RESERVED = ("gates", "github", "maintain", "pipeline", "production", "reference", "staging")
+
+
 def slug(change: str) -> str:
     """The pipeline name for a change folder: changes/0002-claims-enrichment -> claims_enrichment."""
     found = re.fullmatch(r"changes/\d{4}-([a-z0-9]+(?:-[a-z0-9]+)*)/?", change)
-    if not found or found[1] in ("gates", "maintain", "pipeline", "staging", "github"):
+    if not found or found[1] in RESERVED:
         raise ValueError(f"{change!r} is not a change folder for a pipeline")
     return found[1].replace("-", "_")

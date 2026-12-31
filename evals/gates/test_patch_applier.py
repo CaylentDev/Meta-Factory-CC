@@ -2,9 +2,9 @@
 import os
 
 import pytest
-from conftest import CHANGE, run_git
+from conftest import CHANGE, ROOT, run_git
 
-from gates import apply_patch
+from gates import apply_patch, paths
 from gates.apply_patch import Rejected, build_commit
 
 
@@ -17,8 +17,8 @@ def patch_from(repo, edit, *diff_args):
     return out
 
 
-def submit(repo, patch, mode="build"):
-    return build_commit(repo, "HEAD", patch, mode, CHANGE, "msg")
+def submit(repo, patch, mode="build", change=CHANGE):
+    return build_commit(repo, "HEAD", patch, mode, change, "msg")
 
 
 def write(path, text="changed\n"):
@@ -149,6 +149,15 @@ def test_each_mode_has_its_own_scope(repo, mode, good, bad):
 def test_change_folder_must_be_a_change_folder(repo, change):
     with pytest.raises(Rejected, match="not a change folder"):
         build_commit(repo, "HEAD", b"x", "spec", change, "m")
+
+
+def test_no_pipeline_can_take_a_folder_of_the_factorys_own_tests(repo):
+    """A change called 0003-production would otherwise let the Test Author rewrite the tests of production itself."""
+    ours = {f.name for f in (ROOT / "evals").iterdir() if f.is_dir() and f.name != "__pycache__"} - {paths.slug(f"changes/{f.name}") for f in (ROOT / "changes").iterdir()}
+    assert ours <= set(paths.RESERVED) and {"production", "reference"} <= ours
+    for name in paths.RESERVED:
+        with pytest.raises(ValueError, match="not a change folder for a pipeline"):
+            submit(repo, patch_from(repo, write(f"evals/{name}/test_x.py")), "tests", change=f"changes/0003-{name}")
 
 
 def test_cli_reports_and_fails(repo, tmp_path, capsys):

@@ -45,8 +45,8 @@ def tiny_spec(**changes):
     spec = yaml.safe_load((ROOT / SAMPLE / "spec.yaml").read_text())
     spec.update(id="0007-tiny", title="Tiny", status="approved", allowed_paths=["pipelines/tiny/**", "tests/unit/**"],
                 evals=[{"id": "match_rate", "metric": "share", "op": ">=", "threshold": 0.98}],
-                acceptance_criteria=[{"id": "AC-01", "text": "adds"}, {"id": "AC-02", "text": "once"}], **changes)
-    return spec
+                acceptance_criteria=[{"id": "AC-01", "text": "adds"}, {"id": "AC-02", "text": "once"}])
+    return {**spec, **changes}
 
 
 def review(*findings, files=(CODE,)):
@@ -65,7 +65,8 @@ class Factory:
         for f in ("contracts/c.yaml", "evals/gates/test_factory.py", "README.md"):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / f).write_text("x\n")
-        (self.repo / "REVIEW.md").write_text((ROOT / "REVIEW.md").read_text())
+        for f in ("REVIEW.md", "factory-manifest.yaml"):
+            (self.repo / f).write_text((ROOT / f).read_text())
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
         run_git(self.repo, "config", "user.name", "t")
         run_git(self.repo, "config", "user.email", "t@example.invalid")

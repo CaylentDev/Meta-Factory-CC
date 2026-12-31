@@ -1,6 +1,7 @@
 """Prove that GitHub enforces what the factory relies on. Run by hand from main, once the settings are applied.
 
     python -m gates.controls claims                    what this job's GitHub identity says, as trust policies see it
+    python -m gates.controls confirm                   as an administrator: record on GitHub that nobody may bypass the rules
     python -m gates.controls settings                  the live rules for main match .github/rulesets/main.json
     python -m gates.controls probe                     open a pull request to attack, as the builder; prints pull=N
     python -m gates.controls attack --pull N           as the App whose token is in GH_TOKEN: approve, merge, push to main
@@ -16,12 +17,15 @@ import json
 import os
 import sys
 import urllib.parse
+from datetime import datetime, timezone
 
 from gates import model_token
 from gates.github import IDENTITIES, Api, ApiError
+from gates.gitio import git
 from gates.paths import ROOT
 
 BRANCH = "probe/run-{}"
+CONFIRMED = "factory/no-bypass/{}"
 CLAIMS = ("sub", "repository", "workflow_ref", "ref", "event_name", "environment", "environment_node_id", "aud")
 
 
@@ -67,16 +71,56 @@ def claims() -> dict:
     return {name: said.get(name) for name in CLAIMS}
 
 
+def head() -> str:
+    return git(ROOT, "rev-parse", "HEAD").decode().strip()
+
+
+def when(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp).astimezone(timezone.utc)
+
+
+def rulesets(api) -> list[dict]:
+    """Every ruleset with a rule that applies to main."""
+    return [api.call("GET", f"rulesets/{n}") for n in sorted({r["ruleset_id"] for r in api.pages("rules/branches/main")})]
+
+
+def version(ruleset: dict) -> str:
+    """Changes whenever the ruleset is edited. GitHub writes the same moment in different time zones to different readers."""
+    return f"Nobody may bypass the version of {when(ruleset['updated_at']).isoformat()}"
+
+
+def bypass(api, ruleset: dict) -> list[str]:
+    """Why somebody might bypass a ruleset.
+
+    GitHub shows the bypass list only to administrators, and no workflow is one. So an administrator records what they saw, as
+    a commit status under their own login (``confirm``). It counts for this commit and this version of the ruleset only.
+    """
+    name = ruleset["name"]
+    if ruleset.get("bypass_actors") or ruleset.get("current_user_can_bypass", "never") != "never":
+        return [f"ruleset {name!r} lets someone bypass it"]
+    if ruleset.get("bypass_actors") == []:
+        return []
+    owners = json.loads((ROOT / "policy/data/people.json").read_text())["code_owners"]
+    said = [s for s in api.pages(f"commits/{head()}/statuses") if s["context"] == CONFIRMED.format(ruleset["id"]) and (s.get("creator") or {}).get("login") in owners]
+    if said and said[0]["state"] == "success" and said[0]["description"] == version(ruleset):
+        return []
+    return [f"GitHub does not show who may bypass ruleset {name!r}, and no administrator confirmed this version of it for this commit"]
+
+
+def confirm(api) -> list[str]:
+    """Record the empty bypass lists. Needs an administrator's token, because anyone else cannot see them."""
+    found = rulesets(api)
+    problems = [] if found else ["no ruleset applies to main"]
+    problems += [f"the bypass list of ruleset {r['name']!r} is {json.dumps(r.get('bypass_actors'))}, not empty" for r in found if r.get("bypass_actors") != []]
+    if not problems:
+        for r in found:
+            api.call("POST", f"statuses/{head()}", {"state": "success", "context": CONFIRMED.format(r["id"]), "description": version(r)})
+    return problems
+
+
 def settings(api) -> list[str]:
     wanted = json.loads((ROOT / ".github/rulesets/main.json").read_text())
-    live = api.pages("rules/branches/main")
-    problems = differences(wanted, live)
-    for number in {r["ruleset_id"] for r in live}:
-        ruleset = api.call("GET", f"rulesets/{number}")
-        # GitHub shows the bypass list only to administrators; for anyone else it says whether they could bypass.
-        if ruleset.get("bypass_actors") or ruleset.get("current_user_can_bypass", "never") != "never":
-            problems.append(f"ruleset {ruleset['name']!r} lets someone bypass it")
-    return problems
+    return differences(wanted, api.pages("rules/branches/main")) + [p for r in rulesets(api) for p in bypass(api, r)]
 
 
 def new_commit(api, branch: str, message: str) -> str:
@@ -117,7 +161,7 @@ def held(results: dict[str, str]) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["claims", "settings", "probe", "attack", "clean", "permissions"])
+    ap.add_argument("action", choices=["claims", "confirm", "settings", "probe", "attack", "clean", "permissions"])
     ap.add_argument("--app", choices=list(IDENTITIES["apps"]))
     ap.add_argument("--pull", type=int)
     args = ap.parse_args(argv)
@@ -128,7 +172,11 @@ def main(argv=None) -> int:
         problems = permissions(Api(identity()), args.app, os.environ["CLIENT_ID"])
         print("\n".join(problems) or f"{args.app} holds exactly its listed permissions")
         return 1 if problems else 0
-    api = Api(os.environ["GH_TOKEN"])
+    api = Api(os.environ["GH_TOKEN"], os.environ.get("GITHUB_REPOSITORY") or IDENTITIES["repository"])
+    if args.action == "confirm":
+        problems = confirm(api)
+        print("\n".join(problems) or f"recorded for {head()}: nobody may bypass the rules for main")
+        return 1 if problems else 0
     if args.action == "settings":
         problems = settings(api)
         print("\n".join(problems) or "main is protected as the file says")
