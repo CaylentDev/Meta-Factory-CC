@@ -27,7 +27,8 @@ class Api:
         """``path`` is relative to the repository, or absolute if it starts with a slash."""
         full = path if path.startswith("/") else f"/repos/{self.repository}/{path}"
         request = urllib.request.Request(f"{self.url}{full}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={
-            "authorization": f"Bearer {self.token}", "accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "factory"})
+            "authorization": f"Bearer {self.token}", "accept": "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "factory",
+            **({"content-type": "application/json"} if body is not None else {})})
         try:
             with urllib.request.urlopen(request, timeout=60) as answer:
                 return json.loads(answer.read() or b"null")

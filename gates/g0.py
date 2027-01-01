@@ -34,6 +34,11 @@ def policy(manifest: dict, spec: dict) -> list[str]:
     return denied or ([] if allowed else ["policy did not allow this spec"])
 
 
+def same(login) -> str:
+    """GitHub ignores case in logins."""
+    return str(login or "").casefold()
+
+
 def owners(spec: dict) -> list[str]:
     """Owners that the spec names but policy does not. A spec cannot appoint its own."""
     named = spec["owners"]
@@ -46,21 +51,21 @@ def owners(spec: dict) -> list[str]:
 def approvals(spec: dict, evidence: dict, manifest: dict) -> list[str]:
     """Problems with who approved. An approval counts only for the exact commit that was proposed."""
     head, author = evidence.get("head_sha"), evidence.get("author")
-    people = {a["login"] for a in evidence.get("approvals", []) if head and a["commit_sha"] == head and a["login"] != author and not a["login"].endswith("[bot]")}
+    people = {same(a["login"]) for a in evidence.get("approvals", []) if head and a["commit_sha"] == head and same(a["login"]) != same(author) and not a["login"].endswith("[bot]")}
     problems = []
-    if not people & set(PEOPLE["code_owners"]):
+    if not people & {same(o) for o in PEOPLE["code_owners"]}:
         problems.append("no code owner approved the final version of the spec")
 
     def need(what: str, who: str):
-        if not PEOPLE["people"].get(who) or PEOPLE["people"][who] not in people:
+        if same(PEOPLE["people"].get(who)) not in people:
             problems.append(f"{what} needs approval from {who}")
     need("the spec", spec["owners"]["product_owner"])
     for concern in spec.get("concerns", []):
         need(f"{concern['id']}, on {concern['policy_area']} policy,", spec["owners"]["policy_owners"][concern["policy_area"]])
-    # The Rego rules check that a policy owner is named for these. That the owner agreed is on GitHub, so it is checked here.
+    # The Rego rules check that this is the owner of data policy. That the owner agreed is on GitHub, so it is checked here.
     for lowered in spec.get("declassifications", []):
         need(f"declassifying {lowered['output']}", lowered["approved_by"])
-    exception = manifest.get("exceptions", {}).get("masked_staging")
+    exception = (manifest.get("exceptions") or {}).get("masked_staging")
     if exception and "masked" in (manifest["staging_data"], spec["staging_data"]):
         need("the exception for masked staging data", exception["approved_by"])
     return problems

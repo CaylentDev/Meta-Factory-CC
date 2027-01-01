@@ -130,6 +130,36 @@ def test_the_masked_data_exception_needs_its_owners_own_approval(f, two_people):
     assert "Ghost does not own data policy" in problems(f, and_dana(f))
 
 
+@pytest.fixture
+def cost_is_another(monkeypatch, two_people):
+    """Carl owns cost policy only."""
+    monkeypatch.setattr(g0, "PEOPLE", {**g0.PEOPLE, "people": {**g0.PEOPLE["people"], "Carl": "carl"}, "policy_owners": {**g0.PEOPLE["policy_owners"], "cost": ["Carl"]}})
+
+
+@pytest.mark.parametrize("how", [lowered, masked], ids=["declassification", "masked data"])
+@pytest.mark.parametrize("named", [{"data": "Dana", "cost": "Carl"}, {"cost": "Carl"}, {"data": "Carl"}], ids=["beside the data owner", "no data owner", "as data owner"])
+def test_an_owner_of_another_policy_cannot_answer_for_data(f, cost_is_another, how, named):
+    how(f, "Carl")
+    f.spec(**{**yaml.safe_load((f.repo / CHANGE / "spec.yaml").read_text()), "owners": owners(policy_owners=named)})
+    everyone = {**and_dana(f), "approvals": [*and_dana(f)["approvals"], {"login": "carl", "commit_sha": f.head}]}
+    says = "Carl does not own data policy" if named == {"data": "Carl"} else "without an approved declassification" if how is lowered else "unless the owner of data policy"
+    assert any(says in p for p in problems(f, everyone)), problems(f, everyone)
+
+
+def test_an_empty_exception_is_refused_plainly(f):
+    with (f.repo / "factory-manifest.yaml").open("a") as fh:
+        fh.write("exceptions: null\n")
+    f.commit()
+    assert problems(f) == ["exceptions: None is not of type 'object'"]
+
+
+def test_case_does_not_matter_in_a_login(f):
+    f.evidence["approvals"][0]["login"] = "breakthrudevelopment"
+    assert problems(f) == []
+    f.evidence["author"] = "BREAKTHRUDEVELOPMENT"
+    assert any("no code owner approved" in p for p in problems(f))
+
+
 def test_the_manifest_is_the_one_on_main_not_the_one_on_disk(f):
     text = (f.repo / "factory-manifest.yaml").read_text()
     (f.repo / "factory-manifest.yaml").write_text(text.replace("data_classification: internal", "data_classification: public"))

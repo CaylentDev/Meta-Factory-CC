@@ -59,16 +59,17 @@ deny contains msg if {
 	msg := sprintf("%s %s is %s, above the spec's own %s", [d.kind, name(d), d.value.classification, input.spec.data_classification])
 }
 
-# 2. An output keeps the highest input class unless a policy owner approved a named declassification.
+# 2. An output keeps the highest input class unless the owner of data policy approved a named declassification.
 highest_input := max({rank[d.classification] | some d in input.spec.inputs})
 
-# Names the spec gives. gates/g0.py refuses any that policy/data/people.json does not list, and asks GitHub whether they approved.
-policy_owners := {p | some p in input.spec.owners.policy_owners}
+# Only the owner of data policy may lower a class or allow masked data. An owner of cost or security policy may not.
+# The spec gives the name. gates/g0.py refuses one that policy/data/people.json does not list for data, and asks GitHub whether they approved.
+data_owner := input.spec.owners.policy_owners.data
 
 declassified(output) if {
 	some e in input.spec.declassifications
 	e.output == output
-	e.approved_by in policy_owners
+	e.approved_by == data_owner
 }
 
 deny contains msg if {
@@ -89,11 +90,11 @@ regulated if input.manifest.data_classification == "regulated"
 regulated if input.spec.data_classification == "regulated"
 
 masked_exception if {
-	input.manifest.exceptions.masked_staging.approved_by in policy_owners
+	input.manifest.exceptions.masked_staging.approved_by == data_owner
 	input.manifest.model_endpoint.zdr == true
 }
 
-deny contains "regulated work must use synthetic staging data unless a policy owner approved an exception and the model endpoint is ZDR" if {
+deny contains "regulated work must use synthetic staging data unless the owner of data policy approved an exception and the model endpoint is ZDR" if {
 	regulated
 	masked
 	not masked_exception
