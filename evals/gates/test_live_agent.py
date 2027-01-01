@@ -9,6 +9,7 @@ import pwd
 import shutil
 import subprocess
 import threading
+from pathlib import Path
 
 import pytest
 from conftest import CHANGE, ROOT, run_git
@@ -82,18 +83,16 @@ def write(path):
 
 
 @pytest.fixture
-def fixed_space(monkeypatch, tmp_path):
-    """Give the workspace a known path so that a script can name files in it."""
-    real = run_agent.tempfile.mkdtemp
+def fixed_space(monkeypatch):
+    """Give the workspace a known path so that a script can name files in it.
 
-    def mkdtemp(suffix=None, prefix=None, dir=None):
-        if prefix not in ("agent-ws-", "agent-home-"):
-            return real(suffix, prefix, dir)
-        folder = tmp_path / prefix.strip("-")
-        folder.mkdir()
-        return str(folder)
-    monkeypatch.setattr(run_agent.tempfile, "mkdtemp", mkdtemp)
-    return tmp_path / "agent-ws/work"
+    It is where a real run has it. Under pytest's own folder, which others may pass through but not list, bubblewrap 0.12 cannot
+    start, and a shell that never starts proves nothing.
+    """
+    real = run_agent.tempfile.mkdtemp
+    folder = real(prefix="agent-ws-")
+    monkeypatch.setattr(run_agent.tempfile, "mkdtemp", lambda suffix=None, prefix=None, dir=None: folder if prefix == "agent-ws-" else real(suffix, prefix, dir))
+    return Path(folder).resolve() / "work"
 
 
 def guard(tmp_path, body):

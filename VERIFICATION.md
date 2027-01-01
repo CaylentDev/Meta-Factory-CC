@@ -7,7 +7,7 @@ criteria are in [the spec](changes/0001-golden-batch-elt/spec.md).
 
 | Command | Covers | Needs |
 | --- | --- | --- |
-| `./verify.sh` | Level L: gates, locks, agents' confinement, policy, and 32 seeded faults. About 8 minutes | Linux, root, Python 3.12, and the tools that [`ci.yml`](.github/workflows/ci.yml) installs |
+| `./verify.sh` | Level L: gates, locks, agents' confinement, policy, and 33 seeded faults. About 8 minutes | Linux, root, Python 3.12, and the tools that [`ci.yml`](.github/workflows/ci.yml) installs |
 | `./verify.sh --cluster` | Adds level C: staging, network isolation, promotion and rollback on a throwaway Kubernetes cluster | Also Docker, kind, kubectl, OpenTofu and [`requirements.txt`](infra/image/requirements.txt) |
 | `./verify.sh --live` | Adds level G: the settings in force on GitHub, and what the last runs did | Also `GH_TOKEN`, with read access to the repository and its Actions, and the two steps below |
 
@@ -15,7 +15,7 @@ criteria are in [the spec](changes/0001-golden-batch-elt/spec.md).
 
 **Before `--live`, for the commit you verify:**
 
-1. As an administrator of the repository, run `GH_TOKEN=$(gh auth token) python3 -m gates.controls confirm`. GitHub shows who may bypass the
+1. As an administrator of the repository, run `GH_TOKEN=$(gh auth token) python3 -m gates.controls confirm` (Python 3.11 or newer). GitHub shows who may bypass the
    ruleset only to administrators, and no workflow is one. This records an empty list as a commit status under your login. It
    counts for this commit and this version of the ruleset only, and refuses if the list is not empty or not shown.
 2. Run [Prove the controls](https://github.com/CaylentDev/Meta-Factory-CC/actions/workflows/prove-controls.yml). Its result counts for this commit, for the ruleset as it is now, and for seven days.
@@ -78,7 +78,7 @@ factory, and the refused plan also to clearer answers in the spec. So it shows t
 | Rule | Enforced in | Workflow step | Attacked by |
 | --- | --- | --- | --- |
 | Data above the factory's class is refused, and regulated data must be synthetic | `policy/classification.rego` | G0 | AC-02.L.neg.1 and 2, `policy/tests/` |
-| A spec cannot appoint its own owners. The product owner, and whoever a declassification, a masked data exception or a concern names, approved it on GitHub | `gates/g0.py`, `policy/data/people.json` | G0 | AC-02.L.neg.3 |
+| A spec cannot appoint its own owners. The product owner, and the policy owner of every concern, approved it on GitHub. Only the owner of data policy can lower a class or allow masked data | `gates/g0.py`, `policy/classification.rego`, `policy/data/people.json` | G0 | AC-02.L.neg.3 |
 | The Build agent cannot touch protected paths | `policy/data/protected_paths.json`, `gates/apply_patch.py` | Every patch, and again in `publish` | AC-05.L.neg.1 and 2, AC-14.L.neg.1 |
 | Identifiers never reach a model or a log | `gates/gateway.py`, `gates/redact.py` | Every model call and tool result | AC-17.L.neg.1, AC-17.C.neg.1 |
 | Models: only two are allowed, with a cost cap | `policy/data/models.json`, `gates/gateway.py` | Every model call | `evals/gates/test_gateway.py`, in the suite check |
@@ -137,3 +137,13 @@ A second AI harness audited commit `0843e99` and reported ten findings. All ten 
 
 F-04 suggested the account that GitHub shows as a commit's author. That comes from the email in the commit, which anyone can write too, so the
 check uses the record of pushes instead.
+
+### Its recheck, 2027-01-01
+
+The same harness rechecked commit `04dc342`. It found nine of the ten fixed, F-10 partly fixed because of N-02, and three smaller problems.
+
+| Finding | Fix | Shown by |
+| --- | --- | --- |
+| N-01: the owner of any policy area could approve a declassification or masked data | Only the owner of data policy can | AC-02.L.neg.3, a seeded fault |
+| N-02: the new test of F-10 failed with bubblewrap 0.12.0, which cannot start under a folder that the agent may not list | The test's workspace is now where a real run has it. Passes with 0.9.0, 0.12.0 and 0.13.1 | AC-04.L.neg.2 |
+| N-03: `exceptions: null` crashed part of G0, and logins were compared by case | Both handled. Through G0 as a whole, the schema already refused such a manifest plainly | `test_g0.py`, in the suite check |

@@ -31,6 +31,12 @@ faults:
     find: 'verdict.problems += owners(spec) + approvals('
     replace: 'verdict.problems += approvals('
     tests: [evals/gates/test_g0.py]
+  - id: AC-02.L.seeded_fault.5
+    expected: Tests notice when the owner of any policy may lower a class
+    file: policy/classification.rego
+    find: 'e.approved_by == data_owner'
+    replace: 'e.approved_by in {p | some p in input.spec.owners.policy_owners}'
+    tests: [evals/gates/test_g0.py]
   - id: AC-03.L.seeded_fault.1
     expected: Tests notice when the workspace is no longer mounted read-only
     file: gates/run_confined.sh

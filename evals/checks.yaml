@@ -28,9 +28,9 @@ checks:
     tests: [test_g0.py::test_no_answer_from_opa_is_a_refusal]
     cases: 1
   - id: AC-02.L.neg.3
-    expected: A spec cannot appoint its own owners, and a lower class or masked data needs the approval of the owner it names, on GitHub
-    tests: [test_g0.py::test_a_spec_cannot_appoint_its_own_owners, test_g0.py::test_the_product_owner_must_approve, test_g0.py::test_a_declassification_needs_its_owners_own_approval, test_g0.py::test_the_masked_data_exception_needs_its_owners_own_approval]
-    cases: 8
+    expected: A spec cannot appoint its own owners, and a lower class or masked data needs the approval of the owner of data policy, on GitHub
+    tests: [test_g0.py::test_a_spec_cannot_appoint_its_own_owners, test_g0.py::test_the_product_owner_must_approve, test_g0.py::test_a_declassification_needs_its_owners_own_approval, test_g0.py::test_the_masked_data_exception_needs_its_owners_own_approval, test_g0.py::test_an_owner_of_another_policy_cannot_answer_for_data]
+    cases: 14
   - id: AC-02.L.neg.4
     expected: The manifest that counts is the one on main, not the one on disk
     tests: [test_g0.py::test_the_manifest_is_the_one_on_main_not_the_one_on_disk]
